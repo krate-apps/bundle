@@ -73,10 +73,3 @@ security:
       - /home/%i/.krate/logs/rclone
     read_only:
       - /opt/%i/rclone
-version:
-  probes:
-    - type: executable
-      cmd: "{install_dir}/rclone"
-      args: version
-      regex: 'rclone\s+v?([0-9]+\.[0-9]+\.[0-9]+[^\s]*)'
-      requires: inactive
