@@ -73,15 +73,3 @@ security:
       - /opt/%i/flexget/.venv
     read_only:
       - /opt/%i/flexget
-version:
-  probes:
-    - type: pip
-      venv: "{install_dir}/.venv"
-      package: flexget
-    - type: executable
-      cmd: "{install_dir}/.venv/bin/flexget"
-      args: --version
-      regex: '(?:FlexGet\s+)?v?([0-9]+\.[0-9]+[^\s]*)'
-      requires: inactive
-    - type: file
-      path: "{data_dir}/VERSION"
