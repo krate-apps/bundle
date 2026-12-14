@@ -75,10 +75,3 @@ security:
       - /home/%i/.krate/applications
     read_only:
       - /opt/%i/syncthing
-version:
-  probes:
-    - type: executable
-      cmd: "{install_dir}/syncthing"
-      args: --version
-      regex: '(?:syncthing\s+)?v?([0-9]+\.[0-9]+[^\s]*)'
-      requires: inactive
