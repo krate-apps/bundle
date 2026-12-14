@@ -62,8 +62,3 @@ security:
       - /home/%i/.krate/active/qbittorrent-nox
       - /opt/%i/qbittorrent
       - /etc/caddy/auth/local/users.json
-version:
-  probes:
-    - type: vendor_symlink
-      path: "/home/{username}/.krate/active/qbittorrent-nox"
-      pattern: "_([0-9][^_]*)$"
