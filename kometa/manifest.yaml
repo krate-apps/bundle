@@ -76,10 +76,3 @@ security:
       - /opt/%i/kometa/.venv
     read_only:
       - /opt/%i/kometa
-version:
-  probes:
-    - type: pip
-      venv: "{install_dir}/.venv"
-      package: kometa
-    - type: file
-      path: "{data_dir}/VERSION"
