@@ -87,7 +87,3 @@ security:
       - /opt/%i/midarr
       - /home/%i/medias/libraries
     read_only: []
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
