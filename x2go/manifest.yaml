@@ -57,7 +57,3 @@ security:
       - /home/%i/.krate/applications
       - /opt/%i/x2go
     read_only: []
-version:
-  probes:
-    - type: dpkg
-      package: x2goserver
