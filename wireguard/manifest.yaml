@@ -61,7 +61,3 @@ security:
       - /home/%i/.krate/applications
       - /opt/%i/wireguard
     read_only: []
-version:
-  probes:
-    - type: dpkg
-      package: wireguard-tools
