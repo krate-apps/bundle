@@ -80,7 +80,3 @@ security:
       - /opt/%i/mylar3/.venv
     read_only:
       - /opt/%i/mylar3
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
