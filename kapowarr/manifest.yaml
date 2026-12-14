@@ -78,15 +78,3 @@ security:
       - /opt/%i/kapowarr/.venv
     read_only:
       - /opt/%i/kapowarr
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
-    - type: executable
-      cmd: "{install_dir}/.venv/bin/python"
-      args: -c "import tomllib; print(tomllib.load(open('{install_dir}/pyproject.toml','rb'))['project']['version'])"
-  latest:
-    probes:
-      - type: http_json
-        url: https://api.github.com/repos/Casvt/Kapowarr/releases/latest
-        field: tag_name
