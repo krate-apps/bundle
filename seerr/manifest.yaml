@@ -73,9 +73,3 @@ security:
       - /home/%i/.cache
       - /opt/%i/seerr
     read_only: []
-version:
-  probes:
-    - type: http_json
-      url: "http://127.0.0.1:{default_port}{root_url}/api/v1/status"
-      field: version
-      requires: active
