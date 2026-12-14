@@ -99,11 +99,3 @@ security:
       - /opt/%i/jdownloader
       - /home/%i/medias/jdownloader
     read_only: []
-version:
-  probes:
-    - type: http_json
-      url: "http://127.0.0.1:{default_port}{root_url}/api/health"
-      field: version
-      requires: active
-    - type: file
-      path: "{data_dir}/VERSION"
