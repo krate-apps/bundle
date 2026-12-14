@@ -68,7 +68,3 @@ security:
       - /opt/%i/suggestarr/static
     read_only:
       - /opt/%i/suggestarr
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
