@@ -84,15 +84,3 @@ security:
       - /opt/%i/calibre/.venv
     read_only:
       - /opt/%i/calibre
-version:
-  probes:
-    - type: pip
-      venv: "{install_dir}/.venv"
-      package: calibreweb
-    - type: executable
-      cmd: /usr/bin/calibre-server
-      args: --version
-      regex: '([0-9]+\.[0-9]+[^\s]*)'
-      requires: inactive
-    - type: file
-      path: "{data_dir}/VERSION"
