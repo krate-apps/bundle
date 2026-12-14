@@ -68,7 +68,3 @@ security:
       - /home/%i/.krate/backups/requestrr
     read_only:
       - /opt/%i/requestrr
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
