@@ -8,8 +8,7 @@ runtime:
 dependencies:
   apt:
     common:
-      packages: libdbus-glib-1-2 libxtst6 libx11-xcb1 libgtk-3-0 libasound2
-        default-jre-headless xvfb xauth chromium
+      packages: libdbus-glib-1-2 libxtst6 libx11-xcb1 libgtk-3-0 libasound2 default-jre-headless xvfb xauth chromium
 install:
   layout:
     install_dir: /opt/%i/flaresolverr
@@ -81,11 +80,3 @@ security:
       - /home/%i/.krate/applications
     read_only:
       - /opt/%i/flaresolverr
-version:
-  probes:
-    - type: http_json
-      url: "http://127.0.0.1:{default_port}/"
-      field: version
-      requires: active
-    - type: file
-      path: "{data_dir}/VERSION"
