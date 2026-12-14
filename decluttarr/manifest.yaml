@@ -60,15 +60,3 @@ security:
       - /opt/%i/decluttarr/.venv
     read_only:
       - /opt/%i/decluttarr
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
-    - type: http_json
-      url: https://api.github.com/repos/ManiMatter/decluttarr/tags
-      field: 0.name
-  latest:
-    probes:
-      - type: http_json
-        url: https://api.github.com/repos/ManiMatter/decluttarr/tags
-        field: 0.name
