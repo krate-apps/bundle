@@ -83,7 +83,3 @@ security:
       - /opt/%i/pyload/.venv
     read_only:
       - /opt/%i/pyload
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
