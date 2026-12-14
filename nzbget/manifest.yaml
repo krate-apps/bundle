@@ -75,9 +75,3 @@ security:
       - /home/%i/.krate/backups/nzbget
     read_only:
       - /opt/%i/nzbget
-version:
-  probes:
-    - type: executable
-      cmd: "{install_dir}/usr/bin/nzbget"
-      args: -n --version
-      regex: 'nzbget version:\s*v?([0-9]+\.[0-9]+[^\s]*)'
