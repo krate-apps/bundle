@@ -62,17 +62,3 @@ security:
       - /home/%i/.krate/backups/jackett
     read_only:
       - /opt/%i/jackett
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
-    - type: executable
-      cmd: "{install_dir}/jackett"
-      args: --help
-      regex: 'Jackett\s+v?([0-9]+\.[0-9]+\.[0-9]+)'
-    - type: http_json
-      url: "http://127.0.0.1:{default_port}{root_url}/api/v2.0/server/config"
-      field: app_version
-      auth: apikey
-      auth_header: X-Api-Key
-      requires: active
