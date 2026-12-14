@@ -70,12 +70,3 @@ security:
       - /home/%i/medias/libraries
     read_only:
       - /opt/%i/autopulse
-version:
-  probes:
-    - type: executable
-      cmd: "{install_dir}/autopulse"
-      args: --version
-      regex: '(?:autopulse\s+)?v?([0-9]+\.[0-9]+[^\s]*)'
-      requires: inactive
-    - type: file
-      path: "{data_dir}/VERSION"
