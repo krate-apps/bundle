@@ -70,16 +70,3 @@ security:
       - /home/%i/.cache/npm
       - /opt/%i/lingarr
     read_only: []
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
-    - type: http_json
-      url: "http://127.0.0.1:{default_port}{root_url}/api/version"
-      field: currentVersion
-      requires: active
-  latest:
-    probes:
-      - type: http_json
-        url: https://api.github.com/repos/lingarr-translate/lingarr/releases/latest
-        field: tag_name
