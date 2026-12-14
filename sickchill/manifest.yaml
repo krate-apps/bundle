@@ -84,8 +84,3 @@ security:
       - /opt/%i/sickchill/.venv
     read_only:
       - /opt/%i/sickchill
-version:
-  probes:
-    - type: pip
-      venv: "{install_dir}/.venv"
-      package: sickchill
