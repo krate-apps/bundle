@@ -74,7 +74,3 @@ security:
       - /opt/%i/scraparr/.venv
     read_only:
       - /opt/%i/scraparr
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
