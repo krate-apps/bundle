@@ -70,10 +70,3 @@ security:
       - /home/%i/medias/ytdl-sub
     read_only:
       - /opt/%i/ytdl-sub
-version:
-  probes:
-    - type: executable
-      cmd: "{install_dir}/ytdl-sub"
-      args: --version
-      regex: '(?:ytdl-sub\s+)?([0-9]+\.[0-9]+(?:\.[0-9]+)?[^\s]*)'
-      requires: inactive
