@@ -85,10 +85,3 @@ security:
     read_only:
       - /opt/%i/fleet
       - /run/krate/user
-version:
-  probes:
-    - type: executable
-      cmd: "{install_dir}/fleet"
-      args: -version
-      regex: '(?:fleet\s+)?v?([0-9]+\.[0-9]+[^\s]*)'
-      requires: inactive
