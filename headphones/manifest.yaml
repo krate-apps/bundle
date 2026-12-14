@@ -83,7 +83,3 @@ security:
       - /opt/%i/headphones/.venv
     read_only:
       - /opt/%i/headphones
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
