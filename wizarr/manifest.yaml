@@ -74,7 +74,3 @@ security:
       - /opt/%i/wizarr/database
     read_only:
       - /opt/%i/wizarr
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
