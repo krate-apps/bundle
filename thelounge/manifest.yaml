@@ -78,8 +78,3 @@ security:
       - /home/%i/.cache
       - /opt/%i/thelounge
     read_only: []
-version:
-  probes:
-    - type: file
-      path: "{install_dir}/node_modules/thelounge/package.json"
-      field: version
