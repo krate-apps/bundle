@@ -74,7 +74,3 @@ security:
       - /home/%i/medias/resilio-sync
     read_only:
       - /opt/%i/resilio-sync
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
