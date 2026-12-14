@@ -73,8 +73,3 @@ security:
       - /home/%i/.cache
       - /opt/%i/reiverr
     read_only: []
-version:
-  probes:
-    - type: file
-      path: "{install_dir}/package.json"
-      field: version
