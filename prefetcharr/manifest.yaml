@@ -79,12 +79,3 @@ security:
       - /home/%i/.krate/applications
       - /opt/%i/prefetcharr
     read_only: []
-version:
-  probes:
-    - type: executable
-      cmd: "{install_dir}/bin/prefetcharr"
-      args: --version
-      regex: '(?:prefetcharr\s+)?v?([0-9]+\.[0-9]+[^\s]*)'
-      requires: inactive
-    - type: file
-      path: "{data_dir}/VERSION"
