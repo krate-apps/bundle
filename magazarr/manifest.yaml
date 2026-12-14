@@ -73,7 +73,3 @@ security:
       - /opt/%i/magazarr/.venv
     read_only:
       - /opt/%i/magazarr
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
