@@ -78,7 +78,3 @@ security:
       - /home/%i/.krate/backups/plex
     read_only:
       - /usr/lib/plexmediaserver
-version:
-  probes:
-    - type: dpkg
-      package: plexmediaserver
