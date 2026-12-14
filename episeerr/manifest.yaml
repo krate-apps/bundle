@@ -70,14 +70,3 @@ security:
       - /opt/%i/episeerr/.venv
     read_only:
       - /opt/%i/episeerr
-version:
-  probes:
-    - type: file
-      path: "{install_dir}/VERSION"
-    - type: file
-      path: "{data_dir}/VERSION"
-  latest:
-    probes:
-      - type: http_json
-        url: https://api.github.com/repos/Vansmak/episeerr/tags
-        field: 0.name
