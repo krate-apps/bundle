@@ -82,7 +82,3 @@ security:
       - /opt/%i/medusa/.venv
     read_only:
       - /opt/%i/medusa
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
