@@ -67,7 +67,3 @@ security:
       - /opt/%i/ombi/ClientApp/dist/browser/index.html
     read_only:
       - /opt/%i/ombi
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
