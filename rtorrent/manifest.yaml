@@ -92,8 +92,3 @@ security:
       - /home/%i/.krate/active/rtorrent
       - /opt/Krate/vendor
       - /etc/caddy/auth/local/users.json
-version:
-  probes:
-    - type: vendor_symlink
-      path: "/home/{username}/.krate/active/rtorrent"
-      pattern: "_([0-9][^_]*)$"
