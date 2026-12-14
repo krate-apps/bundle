@@ -89,13 +89,3 @@ security:
       - /opt/%i/unmanic/.venv
     read_only:
       - /opt/%i/unmanic
-version:
-  probes:
-    - type: pip
-      venv: "{install_dir}/.venv"
-      package: unmanic
-    - type: executable
-      cmd: "{install_dir}/.venv/bin/unmanic"
-      args: --version
-      regex: '(?:unmanic\s+)?([0-9]+\.[0-9]+[^\s]*)'
-      requires: inactive
