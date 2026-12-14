@@ -81,8 +81,3 @@ security:
       - /home/%i/.cache
       - /opt/%i/tracearr
     read_only: []
-version:
-  probes:
-    - type: file
-      path: "{install_dir}/package.json"
-      field: version
