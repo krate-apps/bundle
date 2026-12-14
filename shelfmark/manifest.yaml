@@ -93,7 +93,3 @@ security:
       - /opt/%i/shelfmark/.venv
     read_only:
       - /opt/%i/shelfmark
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
