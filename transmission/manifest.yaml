@@ -64,8 +64,3 @@ security:
       - /home/%i/.krate/active/transmission-daemon
       - /opt/%i/transmission
       - /etc/caddy/auth/local/users.json
-version:
-  probes:
-    - type: vendor_symlink
-      path: "/home/{username}/.krate/active/transmission-daemon"
-      pattern: "_([0-9][^_]*)$"
