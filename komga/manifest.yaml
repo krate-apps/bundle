@@ -71,7 +71,3 @@ security:
       - /home/%i/.krate/applications
     read_only:
       - /opt/%i/komga
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
