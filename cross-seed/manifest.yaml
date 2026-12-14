@@ -78,8 +78,3 @@ security:
       - /home/%i/.cache
       - /opt/%i/cross-seed
     read_only: []
-version:
-  probes:
-    - type: file
-      path: "{install_dir}/node_modules/cross-seed/package.json"
-      field: version
