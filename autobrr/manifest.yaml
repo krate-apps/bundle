@@ -58,7 +58,3 @@ security:
       - /home/%i/.krate/backups/autobrr
     read_only:
       - /opt/%i/autobrr
-version:
-  probes:
-    - type: file
-      path: "{data_dir}/VERSION"
