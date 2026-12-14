@@ -84,10 +84,3 @@ security:
       - /home/%i/.cache
       - /opt/%i/quassel
     read_only: []
-version:
-  probes:
-    - type: executable
-      cmd: "{install_dir}/bin/quasselcore"
-      args: --version
-      regex: '(?:Quassel(?: IRC)?\s+)?v?([0-9]+\.[0-9]+[^\s]*)'
-      requires: inactive
