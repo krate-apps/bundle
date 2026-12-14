@@ -70,10 +70,3 @@ security:
       - /home/%i/.krate/applications
     read_only:
       - /opt/%i/navidrome
-version:
-  probes:
-    - type: executable
-      cmd: "{install_dir}/navidrome"
-      args: --version
-      regex: '([0-9]+\.[0-9]+\.[0-9]+[^\s]*)'
-      requires: inactive
