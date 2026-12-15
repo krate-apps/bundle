@@ -38,7 +38,7 @@ _update() {
 	_config prefs_only
 	_secure
 	_config proxy_only
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 # HTTP readiness: host loopback, or inside the VPN netns when the route is enabled.
