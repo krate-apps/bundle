@@ -38,7 +38,7 @@ _update() {
 	zenfw::service::manage stop "${service_unit}"
 	app::release::get "${install_dir}"
 	zenfw::service::manage restart "${service_unit}"
-	zenfw::software::backup::create "${app_name}" "user" "${install_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${install_dir}" "${username}"
 }
 
 _secure() {
