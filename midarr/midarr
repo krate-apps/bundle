@@ -16,7 +16,7 @@ _update() {
 	zenfw::service::manage stop "${service_unit}"
 	rm -rf "${install_dir:?}"/* "${install_dir:?}"/.[!.]* 2>/dev/null || true
 	_sync_tree
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 	_config
 }
 
