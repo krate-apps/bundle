@@ -17,7 +17,7 @@ _update() {
 	_fetch_standalone
 	_ensure_java
 	_config
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 _config() {
