@@ -54,7 +54,7 @@ _update() {
 	app::release::install_file "${asset}" "${install_dir}/Threadfin"
 	[[ -e "${install_dir}/Threadfin" ]] && zenfw::permission::exec_exec::set "${install_dir}/Threadfin" "${username}" "${username}"
 	_config
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 _wait_settings() {
