@@ -45,7 +45,7 @@ _update() {
 	app::release::get "${install_dir}"
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	zenfw::service::manage restart "${service_unit}"
-	zenfw::software::backup::create "${app_name}" "user" "${install_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${install_dir}" "${username}"
 }
 
 _secure() {
