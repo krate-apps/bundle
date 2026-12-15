@@ -46,7 +46,7 @@ _update() {
 	_provision_runtime
 	_config
 	_verify
-	zenfw::software::backup::create "${app_name}" "user" "${install_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${install_dir}" "${username}"
 }
 
 _provision_runtime() {
