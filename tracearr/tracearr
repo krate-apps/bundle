@@ -62,7 +62,7 @@ _config() {
 _update() {
 	zenfw::service::manage stop "${service_unit}"
 	_add
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 # Lifecycle already installs manifest apt + timescaledb source. Here: role/db, preload, extension.
