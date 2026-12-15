@@ -38,7 +38,7 @@ _update() {
 	_ensure_dotnet_sdk "10.0"
 	_provision
 	_config
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 _work_dir() {
