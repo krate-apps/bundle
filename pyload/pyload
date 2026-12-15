@@ -55,7 +55,7 @@ _update() {
 	zenfw::service::manage stop "${service_unit}"
 	_provision_runtime
 	_config
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 _provision_runtime() {
