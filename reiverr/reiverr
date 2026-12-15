@@ -48,7 +48,7 @@ _update() {
 	_provision
 	_config
 	app::lifecycle::record_effective_branch
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 _provision() {
