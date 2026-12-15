@@ -52,6 +52,6 @@ _update() {
 	zenfw::service::manage stop "${service_unit}"
 	app::release::install_binaries checkrr
 	zenfw::service::manage restart "${service_unit}"
-	zenfw::software::backup::create "${app_name}" "user" "${install_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${install_dir}" "${username}"
 }
 
