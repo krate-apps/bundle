@@ -38,7 +38,7 @@ _config() {
 _update() {
 	zenfw::dependency::apt::install_inline "x2goserver" "x2goserver-xsession" "xfce4" || true
 	_config
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 _write_readme() {
