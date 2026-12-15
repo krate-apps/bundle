@@ -55,7 +55,7 @@ _update() {
 	app::write_version "$(head -n1 "${install_dir}/VERSION" 2>/dev/null || true)" || true
 	_provision_venv
 	_config
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 _provision_venv() {
