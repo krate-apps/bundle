@@ -59,7 +59,7 @@ _config() {
 _update() {
 	zenfw::dependency::apt::install_inline "wireguard" "wireguard-tools" "iproute2" "iptables" "ca-certificates" "curl" "jq" || true
 	_config
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 _remove() {
