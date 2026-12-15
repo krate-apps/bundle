@@ -61,7 +61,7 @@ _update() {
 	_prepare_node
 	_fetch_and_build
 	_config
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 # APT build deps come from the manifest via lifecycle; only Node/pnpm is handler-side.
