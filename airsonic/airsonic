@@ -119,5 +119,5 @@ _update() {
 	mkdir -p "${install_dir}"
 	app::release::fetch_file "$(app::cfg install.release.asset)" "${install_dir}/airsonic.war"
 	zenfw::service::manage restart "${service_unit}"
-	zenfw::software::backup::create "${app_name}" "user" "${data_dir}" "${username}"
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
