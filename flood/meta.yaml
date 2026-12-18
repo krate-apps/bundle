@@ -5,7 +5,7 @@ links:
   homepage: https://flood.js.org/
   documentation: https://github.com/jesec/flood/wiki
   source: https://github.com/jesec/flood
-  krate_docs: https://runkrate.com/docs/software/official/flood
+  krate_docs: https://runkrate.com/docs/software/core/flood
 tier: pro
 category: download
 install_mode: local
