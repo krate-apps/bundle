@@ -5,7 +5,7 @@ links:
   homepage: https://github.com/krate-apps/fleet
   documentation: https://github.com/krate-apps/fleet/blob/main/docs/user/install.md
   source: https://github.com/krate-apps/fleet
-  krate_docs: https://runkrate.com/docs/software/official/fleet
+  krate_docs: https://runkrate.com/docs/software/core/fleet
 tier: free
 category: download
 install_mode: local
