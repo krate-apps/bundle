@@ -5,7 +5,7 @@ links:
   homepage: https://github.com/Casvt/Kapowarr
   documentation: https://github.com/Casvt/Kapowarr#readme
   source: https://github.com/Casvt/Kapowarr
-  krate_docs: https://runkrate.com/docs/software/official/kapowarr
+  krate_docs: https://runkrate.com/docs/software/core/kapowarr
 tier: pro
 category: media
 install_mode: local
