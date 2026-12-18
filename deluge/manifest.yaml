@@ -51,7 +51,7 @@ systemd:
   exec:
     start:
       - /bin/bash
-      - /opt/Krate/share/applications/official/deluge/bin/deluge-run.sh
+      - /opt/Krate/share/applications/core/deluge/bin/deluge-run.sh
       - "%i"
 files:
   service: /etc/systemd/system/deluge@.service

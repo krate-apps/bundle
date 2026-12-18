@@ -5,7 +5,7 @@ links:
   homepage: https://deluge-torrent.org/
   documentation: https://dev.deluge-torrent.org/wiki/UserGuide
   source: https://github.com/deluge-torrent/deluge
-  krate_docs: https://runkrate.com/docs/software/official/deluge
+  krate_docs: https://runkrate.com/docs/software/core/deluge
 tier: pro
 category: download
 install_mode: local
