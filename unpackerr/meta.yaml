@@ -5,7 +5,7 @@ links:
   homepage: https://unpackerr.zip/
   documentation: https://unpackerr.zip/docs
   source: https://github.com/Unpackerr/unpackerr
-  krate_docs: https://runkrate.com/docs/software/official/unpackerr
+  krate_docs: https://runkrate.com/docs/software/core/unpackerr
 tier: free
 category: download
 install_mode: local
