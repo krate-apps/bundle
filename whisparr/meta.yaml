@@ -5,7 +5,7 @@ links:
   homepage: https://whisparr.github.io/
   documentation: https://wiki.servarr.com/Whisparr
   source: https://github.com/Whisparr/Whisparr
-  krate_docs: https://runkrate.com/docs/software/official/whisparr
+  krate_docs: https://runkrate.com/docs/software/core/whisparr
 tier: pro
 category: media
 install_mode: local
