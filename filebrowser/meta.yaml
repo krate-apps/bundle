@@ -5,7 +5,7 @@ links:
   homepage: https://filebrowser.org/
   documentation: https://filebrowser.org/
   source: https://github.com/filebrowser/filebrowser
-  krate_docs: https://runkrate.com/docs/software/official/filebrowser
+  krate_docs: https://runkrate.com/docs/software/core/filebrowser
 tier: free
 category: cloud
 install_mode: local
