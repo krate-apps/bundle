@@ -5,7 +5,7 @@ links:
   homepage: https://github.com/rix1337/Quasarr
   documentation: https://github.com/rix1337/Quasarr#readme
   source: https://github.com/rix1337/Quasarr
-  krate_docs: https://runkrate.com/docs/software/official/quasarr
+  krate_docs: https://runkrate.com/docs/software/core/quasarr
 tier: pro
 category: automation
 install_mode: local
