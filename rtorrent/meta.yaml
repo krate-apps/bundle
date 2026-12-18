@@ -5,7 +5,7 @@ links:
   homepage: http://rakshasa.github.io/rtorrent/
   documentation: http://rakshasa.github.io/rtorrent/
   source: https://github.com/rakshasa/rtorrent
-  krate_docs: https://runkrate.com/docs/software/official/rtorrent
+  krate_docs: https://runkrate.com/docs/software/core/rtorrent
 tier: pro
 category: download
 install_mode: local

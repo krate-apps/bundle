@@ -51,11 +51,11 @@ systemd:
     # One YAML element = one systemd argv token (service::generate quotes spaced paths).
     pre:
       - +/bin/sh
-      - /opt/Krate/share/applications/official/rtorrent/bin/rtorrent-pre.sh
+      - /opt/Krate/share/applications/core/rtorrent/bin/rtorrent-pre.sh
       - "%i"
     start:
       - /bin/sh
-      - /opt/Krate/share/applications/official/rtorrent/bin/rtorrent-run.sh
+      - /opt/Krate/share/applications/core/rtorrent/bin/rtorrent-run.sh
       - "%i"
     stop:
       - /usr/bin/tmux
