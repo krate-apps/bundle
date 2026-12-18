@@ -21,7 +21,7 @@ install:
     - /opt/%i/dispatcharr/.venv/bin/uwsgi
     - /opt/%i/dispatcharr/.venv/bin/celery
     - /opt/%i/dispatcharr/.venv/bin/daphne
-    - /opt/Krate/share/applications/official/dispatcharr/bin/krate-run.sh
+    - /opt/Krate/share/applications/core/dispatcharr/bin/krate-run.sh
 systemd:
   unit:
     TimeoutStartSec: 600
@@ -48,7 +48,7 @@ systemd:
       - /home/%i/.config/dispatcharr
     start:
       - /bin/bash
-      - /opt/Krate/share/applications/official/dispatcharr/bin/krate-run.sh
+      - /opt/Krate/share/applications/core/dispatcharr/bin/krate-run.sh
       - "%i"
 files:
   service: /etc/systemd/system/dispatcharr@.service
