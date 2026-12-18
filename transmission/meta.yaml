@@ -5,7 +5,7 @@ links:
   homepage: https://transmissionbt.com/
   documentation: https://github.com/transmission/transmission
   source: https://github.com/transmission/transmission
-  krate_docs: https://runkrate.com/docs/software/official/transmission
+  krate_docs: https://runkrate.com/docs/software/core/transmission
 tier: pro
 category: download
 install_mode: local
