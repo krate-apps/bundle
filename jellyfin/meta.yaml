@@ -5,7 +5,7 @@ links:
   homepage: https://jellyfin.org/
   documentation: https://jellyfin.org/docs/
   source: https://github.com/jellyfin/jellyfin
-  krate_docs: https://runkrate.com/docs/software/official/jellyfin
+  krate_docs: https://runkrate.com/docs/software/core/jellyfin
 tier: free
 category: streaming
 install_mode: local
