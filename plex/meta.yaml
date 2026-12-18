@@ -5,7 +5,7 @@ links:
   homepage: https://www.plex.tv/
   documentation: https://support.plex.tv/
   source: https://www.plex.tv/
-  krate_docs: https://runkrate.com/docs/software/official/plex
+  krate_docs: https://runkrate.com/docs/software/core/plex
 tier: pro
 category: streaming
 install_mode: local
