@@ -5,7 +5,7 @@ links:
   homepage: https://autobrr.com
   documentation: https://autobrr.com/introduction
   source: https://github.com/autobrr/autobrr
-  krate_docs: https://runkrate.com/docs/software/official/autobrr
+  krate_docs: https://runkrate.com/docs/software/core/autobrr
 tier: pro
 category: indexers
 install_mode: local
