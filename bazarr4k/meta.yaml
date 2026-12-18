@@ -5,7 +5,7 @@ links:
   homepage: https://bazarr.media/
   documentation: https://wiki.bazarr.media/
   source: https://github.com/morpheus65535/bazarr
-  krate_docs: https://runkrate.com/docs/software/official/bazarr4k
+  krate_docs: https://runkrate.com/docs/software/core/bazarr4k
 tier: pro
 category: media
 install_mode: local
