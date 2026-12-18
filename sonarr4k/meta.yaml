@@ -5,7 +5,7 @@ links:
   homepage: https://sonarr.tv/
   documentation: https://wiki.servarr.com/Sonarr
   source: https://github.com/Sonarr/Sonarr
-  krate_docs: https://runkrate.com/docs/software/official/sonarr4k
+  krate_docs: https://runkrate.com/docs/software/core/sonarr4k
 tier: pro
 category: media
 install_mode: local
