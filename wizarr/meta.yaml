@@ -5,7 +5,7 @@ links:
   homepage: https://github.com/wizarrrr/wizarr
   documentation: https://github.com/wizarrrr/wizarr#readme
   source: https://github.com/wizarrrr/wizarr
-  krate_docs: https://runkrate.com/docs/software/official/wizarr
+  krate_docs: https://runkrate.com/docs/software/core/wizarr
 tier: pro
 category: management
 install_mode: local
