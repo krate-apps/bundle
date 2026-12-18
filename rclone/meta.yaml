@@ -5,7 +5,7 @@ links:
   homepage: https://rclone.org/
   documentation: https://rclone.org/docs/
   source: https://github.com/rclone/rclone
-  krate_docs: https://runkrate.com/docs/software/official/rclone
+  krate_docs: https://runkrate.com/docs/software/core/rclone
 tier: pro
 category: cloud
 install_mode: local

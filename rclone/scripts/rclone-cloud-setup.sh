@@ -16,7 +16,7 @@ rclone_cloud_setup::resolve_templates() {
 		"${SCRIPTS_SRC}/templates" \
 		"${SCRIPTS_SRC}/../templates" \
 		"${LIBEXEC_DST}/templates" \
-		"${home}/share/applications/official/rclone/templates" \
+		"${home}/share/applications/core/rclone/templates" \
 		"${home}/share/applications/community/rclone/templates"; do
 		if [[ -d "${c}" && -f "${c}/rclone-mount@.service" ]]; then
 			# Prefer realpath without failing the whole script on odd layouts.
