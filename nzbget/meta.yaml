@@ -5,7 +5,7 @@ links:
   homepage: https://nzbget.com/
   documentation: https://nzbget.com/documentation/
   source: https://github.com/nzbgetcom/nzbget
-  krate_docs: https://runkrate.com/docs/software/official/nzbget
+  krate_docs: https://runkrate.com/docs/software/core/nzbget
 tier: pro
 category: download
 install_mode: local
