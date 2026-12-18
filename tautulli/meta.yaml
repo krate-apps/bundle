@@ -5,7 +5,7 @@ links:
   homepage: https://tautulli.com/
   documentation: https://github.com/Tautulli/Tautulli/wiki
   source: https://github.com/Tautulli/Tautulli
-  krate_docs: https://runkrate.com/docs/software/official/tautulli
+  krate_docs: https://runkrate.com/docs/software/core/tautulli
 tier: pro
 category: monitoring
 install_mode: local
