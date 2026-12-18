@@ -5,7 +5,7 @@ links:
   homepage: https://github.com/seerr-team/seerr
   documentation: https://github.com/seerr-team/seerr#readme
   source: https://github.com/seerr-team/seerr
-  krate_docs: https://runkrate.com/docs/software/official/seerr
+  krate_docs: https://runkrate.com/docs/software/core/seerr
 tier: pro
 category: workflow
 install_mode: local
