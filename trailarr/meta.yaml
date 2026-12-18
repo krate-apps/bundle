@@ -5,7 +5,7 @@ links:
   homepage: https://github.com/nandyalu/trailarr
   documentation: https://github.com/nandyalu/trailarr#readme
   source: https://github.com/nandyalu/trailarr
-  krate_docs: https://runkrate.com/docs/software/official/trailarr
+  krate_docs: https://runkrate.com/docs/software/core/trailarr
 tier: pro
 category: automation
 install_mode: local
