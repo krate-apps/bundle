@@ -5,7 +5,7 @@ links:
   homepage: https://www.qbittorrent.org/
   documentation: https://github.com/qbittorrent/qBittorrent/wiki
   source: https://github.com/qbittorrent/qBittorrent
-  krate_docs: https://runkrate.com/docs/software/official/qbittorrent
+  krate_docs: https://runkrate.com/docs/software/core/qbittorrent
 tier: free
 category: download
 install_mode: local
