@@ -5,7 +5,7 @@ links:
   homepage: https://ombi.io/
   documentation: https://github.com/Ombi-app/Ombi#readme
   source: https://github.com/Ombi-app/Ombi
-  krate_docs: https://runkrate.com/docs/software/official/ombi
+  krate_docs: https://runkrate.com/docs/software/core/ombi
 tier: pro
 category: workflow
 install_mode: local
