@@ -5,7 +5,7 @@ links:
   homepage: https://komga.org/
   documentation: https://komga.org/docs/introduction
   source: https://github.com/gotson/komga
-  krate_docs: https://runkrate.com/docs/software/official/komga
+  krate_docs: https://runkrate.com/docs/software/core/komga
 tier: pro
 category: streaming
 install_mode: local
