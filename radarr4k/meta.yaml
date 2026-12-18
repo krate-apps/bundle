@@ -5,7 +5,7 @@ links:
   homepage: https://radarr.video/
   documentation: https://wiki.servarr.com/Radarr
   source: https://github.com/Radarr/Radarr
-  krate_docs: https://runkrate.com/docs/software/official/radarr4k
+  krate_docs: https://runkrate.com/docs/software/core/radarr4k
 tier: pro
 category: media
 install_mode: local
