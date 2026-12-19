@@ -18,43 +18,30 @@
 </p>
 <!-- KRATE-README-HEADER:END -->
 
-# Apps bundle
+# Published apps
 
-Shared **published distribution mirror** of KRATE applications. The `krate` package, `zen`, and HarmonyUI consume this tree. It is **not** an installer and is updated only by automation. Do not push here by hand.
+Public catalog of KRATE applications. **Core** apps and **community** apps are published here together. On a running host, HarmonyUI and `zen` install apps from this catalog.
 
-## This repository
+Apps are written in their source repositories. Automation publishes them here. Install KRATE from `runkrate/krate`. Change an app with a pull request on its source repository.
 
-Apps sit at the repository root (`<app_id>/`). There is no `core/` or `community/` folder on this mirror. The packaging pipeline splits the clone:
+## What you will find
 
-- community app ids → `share/applications/community/`
-- remaining ids → `share/applications/core/`
+Each folder is one application (`<app_id>/`).
 
-`CATALOG.json` `type` is `core`, `community`, or `custom`. Custom apps are **not** published here; they live on the host under `share/applications/custom/`.
-
-| Source | Lane | Handlers on this mirror |
+| | Core | Community |
 | --- | --- | --- |
-| [`krate-apps/sources`](https://github.com/krate-apps/sources) | **Core** | Plaintext, or `KRATEH3` when listed in `encrypted-apps.txt` |
-| [`krate-apps/community`](https://github.com/krate-apps/community) | **Community** | Always plaintext |
+| Written in | [`krate-apps/sources`](https://github.com/krate-apps/sources) | [`krate-apps/community`](https://github.com/krate-apps/community) |
+| Role | First-class defaults, maintained by KRATE | Niches, forks, and alternatives |
+| Support | KRATE team | Contributors; cadence varies |
+| Changes | Pull request on `sources` | Pull request on `community` |
 
-A push to branch `X` on either source publishes that lane’s apps to branch `X` here. Each publisher only adds, updates, or removes the apps it owns.
-
-Vendor `.deb` files used at install time come from [`krate-apps/snapshots`](https://github.com/krate-apps/snapshots) (`BINARIES_CATALOG.json`), not from this repository.
-
-## Core vs community
-
-| | Core (`sources` → here) | Community (`community` → here) |
-| --- | --- | --- |
-| Support | Supported and maintained by KRATE | Contributed; cadence varies |
-| Expectation | Preferred defaults for production hosts | Optional extras |
-| Handlers | May be encrypted (`KRATEH3`) | Plaintext |
-
-To change a Core app, open a pull request on `sources`. To change a community app, open a pull request on `community`.
+Optional **custom** apps stay on the host.
 
 ## Install KRATE
 
-Do **not** clone this repository to install KRATE. Follow the [`runkrate/krate` README](https://github.com/runkrate/krate#installation).
+Install KRATE from [`runkrate/krate`](https://github.com/runkrate/krate#installation).
 
-On a host, install apps with `zen software add <username> <app_id>` or from HarmonyUI.
+On a host that already runs KRATE, install an app from HarmonyUI or with `zen software add <username> <app_id>`.
 
 [Documentation](https://runkrate.com/docs) · [Releases](https://github.com/runkrate/krate/releases)
 
