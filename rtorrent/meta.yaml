@@ -10,8 +10,14 @@ tier: pro
 category: download
 install_mode: local
 autocomplete_options:
+  - -b
   - -B
 ui_options:
+  branches:
+    options:
+      - stable
+      - beta
+    label: app.branch
   versions:
     options:
       - "0.16.23"

@@ -9,7 +9,17 @@ links:
 tier: pro
 category: download
 install_mode: local
+autocomplete_options:
+  - -b
+  - -B
 ui_options:
+  branches:
+    options:
+      - stable
+      - beta
+    label: app.branch
+  versions:
+    label: app.versions
   subdomain:
     enabled: false
     label: app.subdomain

@@ -10,8 +10,17 @@ tier: free
 category: download
 install_mode: local
 autocomplete_options:
+  - -b
+  - -B
   - -lt
 ui_options:
+  branches:
+    options:
+      - stable
+      - beta
+    label: app.branch
+  versions:
+    label: app.versions
   libtorrent:
     options:
       - v2
