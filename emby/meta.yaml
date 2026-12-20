@@ -1,6 +1,6 @@
 id: emby
 name: Emby
-description: Personal media server with apps for TV, mobile, and the web (Emby Premier optional).
+description: "Personal media server for movies, TV, music, and photos, with apps for TV, phones, and the web."
 source: https://github.com/MediaBrowser/Emby.Releases
 links:
   homepage: https://emby.media/

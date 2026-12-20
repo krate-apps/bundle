@@ -1,6 +1,6 @@
 id: listenarr
 name: Listenarr
-description: "Automated audiobook collection management (Sonarr-style for audiobooks)."
+description: "Audiobook collection manager that searches indexers, downloads through your clients, and organizes files with Audible metadata."
 links:
   homepage: https://github.com/Listenarrs/Listenarr
   documentation: https://github.com/Listenarrs/Listenarr#readme

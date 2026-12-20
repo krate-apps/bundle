@@ -1,6 +1,6 @@
 id: subsonic
 name: Subsonic
-description: "Proprietary Subsonic music streamer (standalone 6.1.6). Prefer Airsonic/Navidrome for new installs."
+description: "Self-hosted music streamer with the Subsonic API and third-party clients."
 links:
   homepage: https://www.subsonic.org/
   documentation: https://www.subsonic.org/pages/installation.jsp

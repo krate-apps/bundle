@@ -1,6 +1,6 @@
 id: x2go
 name: X2Go
-description: "Remote desktop via X2Go (apt x2goserver; no web UI — connect with an X2Go client over SSH)."
+description: "Remote Linux desktop. Connect with an X2Go client over SSH; there is no web interface."
 links:
   homepage: https://wiki.x2go.org/
   documentation: https://wiki.x2go.org/doku.php

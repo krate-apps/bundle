@@ -1,6 +1,6 @@
 id: magazarr
 name: Magazarr
-description: "Magazine companion for Quasarr with OPDS library output."
+description: "Magazine companion for Quasarr: it tracks titles, downloads issues through Quasarr, and serves the PDFs over OPDS."
 links:
   homepage: https://github.com/rix1337/Magazarr
   documentation: https://github.com/rix1337/Magazarr#readme

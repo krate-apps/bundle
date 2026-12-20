@@ -1,6 +1,6 @@
 id: duplicati
 name: Duplicati
-description: "Encrypted backup client with a web UI for local and cloud storage."
+description: "Encrypted backup client with a web interface for local disks and cloud storage."
 links:
   homepage: https://www.duplicati.com/
   documentation: https://docs.duplicati.com/

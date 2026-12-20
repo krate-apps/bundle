@@ -1,6 +1,6 @@
 id: sabnzbd
 name: Sabnzbd
-description: Free and easy Usenet binary newsreader with web UI and API.
+description: "Usenet downloader with a web interface and automation for *arr apps."
 links:
   homepage: https://sabnzbd.org/
   source: https://github.com/sabnzbd/sabnzbd

@@ -1,6 +1,6 @@
 id: cross-seed
 name: cross-seed
-description: "Fully-automatic cross-seeding with Torznab; daemon with web UI and HTTP API."
+description: "Finds matching torrents on other trackers so existing downloads can be cross-seeded automatically."
 links:
   homepage: https://www.cross-seed.org
   documentation: https://www.cross-seed.org/docs/basics/getting-started

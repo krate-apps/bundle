@@ -1,6 +1,6 @@
 id: calibre
 name: Calibre
-description: "Calibre library with content server (calibre-server) and Calibre-Web UI; shared library, ebook-convert included."
+description: "Calibre ebook library with a content server and Calibre-Web, including ebook conversion."
 links:
   homepage: https://calibre-ebook.com/
   documentation: https://manual.calibre-ebook.com/server.html

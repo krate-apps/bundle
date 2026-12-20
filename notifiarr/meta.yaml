@@ -1,6 +1,6 @@
 id: notifiarr
 name: Notifiarr
-description: "Media stack notifications and client monitoring via Notifiarr.com."
+description: "Client for Notifiarr.com that sends media-stack notifications and can take content requests from a Discord bot."
 links:
   homepage: https://notifiarr.com/
   documentation: https://notifiarr.wiki/

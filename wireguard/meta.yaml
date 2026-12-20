@@ -1,6 +1,6 @@
 id: wireguard
 name: WireGuard
-description: "Kernel WireGuard VPN — server gateway with per-user configs, client peer stash, and HarmonyUI VPN Control."
+description: "WireGuard VPN with a server gateway, per-user client configurations, and stored peer settings."
 links:
   homepage: https://www.wireguard.com/
   documentation: https://www.wireguard.com/

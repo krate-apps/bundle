@@ -1,6 +1,6 @@
 id: prowlarr
 name: Prowlarr
-description: "Indexer manager for the *arr stack."
+description: "Indexer manager for torrent trackers and Usenet indexers that syncs them to *arr apps."
 links:
   homepage: https://prowlarr.com/
   documentation: https://wiki.servarr.com/Prowlarr

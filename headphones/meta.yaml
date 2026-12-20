@@ -1,6 +1,6 @@
 id: headphones
 name: Headphones
-description: "Automated music downloader for NZB and torrents (legacy; rembo10/headphones)."
+description: "Music collection manager that searches Usenet and BitTorrent for albums and organizes the library."
 links:
   homepage: https://github.com/rembo10/headphones
   documentation: https://github.com/rembo10/headphones/wiki

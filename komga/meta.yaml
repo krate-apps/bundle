@@ -1,6 +1,6 @@
 id: komga
 name: Komga
-description: "Media server for comics, manga, and magazines (Spring Boot JAR)."
+description: "Media server for comics, manga, and magazines, with a web reader and OPDS."
 links:
   homepage: https://komga.org/
   documentation: https://komga.org/docs/introduction

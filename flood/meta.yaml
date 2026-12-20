@@ -1,6 +1,6 @@
 id: flood
 name: Flood
-description: Modern web UI for rTorrent (jesec/flood standalone binary, SCGI socket).
+description: "Modern web interface connected here to the rTorrent BitTorrent client."
 links:
   homepage: https://flood.js.org/
   documentation: https://github.com/jesec/flood/wiki

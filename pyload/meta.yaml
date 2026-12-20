@@ -1,6 +1,6 @@
 id: pyload
 name: pyLoad
-description: "Free and open-source download manager with a modern web UI (pyload-ng)."
+description: "Free download manager with a web interface."
 links:
   homepage: https://pyload.net
   documentation: https://github.com/pyload/pyload/wiki

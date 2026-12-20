@@ -1,6 +1,6 @@
 id: lidarr
 name: Lidarr
-description: "Music collection manager for Usenet and torrents (Servarr)."
+description: "Music collection manager for Usenet and BitTorrent that monitors artists and grabs, sorts, and renames albums."
 links:
   homepage: https://lidarr.audio/
   documentation: https://wiki.servarr.com/Lidarr

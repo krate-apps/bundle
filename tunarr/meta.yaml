@@ -1,6 +1,6 @@
 id: tunarr
 name: Tunarr
-description: "Create live TV channels from your Plex/Jellyfin libraries."
+description: "Builds live TV channels from Plex or Jellyfin libraries and exposes them as a tuner or M3U playlist."
 links:
   homepage: https://tunarr.com/
   documentation: https://tunarr.com/docs

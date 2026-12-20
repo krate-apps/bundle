@@ -1,6 +1,6 @@
 id: jdownloader
 name: JDownloader
-description: "JDownloader 2 with the krate-apps/jdweb self-hosted web UI."
+description: "JDownloader 2 download manager with a self-hosted web interface."
 links:
   homepage: https://jdownloader.org/
   documentation: https://github.com/krate-apps/jdweb/wiki

@@ -1,6 +1,6 @@
 id: unmanic
 name: Unmanic
-description: "Library optimiser — schedule scans and process media with plugins (FFmpeg and custom commands)."
+description: "Scans media libraries and processes files with plugins, including FFmpeg and custom commands."
 links:
   homepage: https://docs.unmanic.app
   documentation: https://docs.unmanic.app/docs/

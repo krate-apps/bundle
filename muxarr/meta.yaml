@@ -1,6 +1,6 @@
 id: muxarr
 name: Muxarr
-description: "Strips redundant audio/subtitle tracks with *arr integration."
+description: "Removes unwanted audio and subtitle tracks from media files without re-encoding, with optional Sonarr and Radarr hooks."
 links:
   homepage: https://github.com/KirovAir/muxarr
   documentation: https://muxarr.app/docs/

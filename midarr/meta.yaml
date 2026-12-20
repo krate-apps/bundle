@@ -1,6 +1,6 @@
 id: midarr
 name: Midarr
-description: "Lightweight Phoenix media UI for Radarr and Sonarr."
+description: "Lightweight media server that streams movies and shows from libraries managed by Radarr and Sonarr."
 links:
   homepage: https://github.com/midarrlabs/midarr-server
   documentation: https://github.com/midarrlabs/midarr-server#readme

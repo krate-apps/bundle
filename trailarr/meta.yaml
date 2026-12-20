@@ -1,6 +1,6 @@
 id: trailarr
 name: Trailarr
-description: "Downloads and manages trailers for Radarr and Sonarr libraries."
+description: "Downloads and manages trailers for movies and shows in Radarr and Sonarr libraries."
 links:
   homepage: https://github.com/nandyalu/trailarr
   documentation: https://github.com/nandyalu/trailarr#readme

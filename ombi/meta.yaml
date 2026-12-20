@@ -1,6 +1,6 @@
 id: ombi
 name: Ombi
-description: "Media request management for Plex and Emby."
+description: "Lets shared Plex or Emby users request movies and TV shows, then sends approved requests to apps such as Sonarr and Radarr."
 links:
   homepage: https://ombi.io/
   documentation: https://github.com/Ombi-app/Ombi#readme

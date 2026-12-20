@@ -1,6 +1,6 @@
 id: autopulse
 name: Autopulse
-description: "Near real-time Plex/Emby/Jellyfin/Audiobookshelf updates from *arr webhooks (autoscan successor)."
+description: "Updates Plex, Jellyfin, Emby, or Audiobookshelf as soon as Sonarr, Radarr, or Lidarr import new files."
 links:
   homepage: https://github.com/dan-online/autopulse
   documentation: https://autopulse.dancodes.online/

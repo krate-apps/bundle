@@ -1,6 +1,6 @@
 id: tdarr
 name: Tdarr
-description: "Distributed transcode automation with FFmpeg/HandBrake."
+description: "Distributed transcoding automation that processes media libraries with FFmpeg or HandBrake."
 links:
   homepage: https://tdarr.io/
   documentation: https://docs.tdarr.io/

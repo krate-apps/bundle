@@ -1,6 +1,6 @@
 id: nzbget
 name: NZBGet
-description: Efficient Usenet downloader with a built-in web interface.
+description: "Usenet downloader written in C++, with a built-in web interface."
 links:
   homepage: https://nzbget.com/
   documentation: https://nzbget.com/documentation/

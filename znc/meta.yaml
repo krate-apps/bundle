@@ -1,6 +1,6 @@
 id: znc
 name: ZNC
-description: "Advanced IRC bouncer with optional webadmin (git master; per-user datadir)."
+description: "IRC bouncer that stays connected, keeps channel history, and can be managed from a web admin page."
 links:
   homepage: https://znc.in/
   documentation: https://wiki.znc.in/

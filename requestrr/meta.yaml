@@ -1,6 +1,6 @@
 id: requestrr
 name: Requestrr
-description: "Discord and Telegram bot for Sonarr and Radarr requests."
+description: "Discord and Telegram bot for requesting movies and TV shows through Sonarr and Radarr."
 links:
   homepage: https://github.com/thomst08/requestrr/wiki
   documentation: https://github.com/thomst08/requestrr/wiki

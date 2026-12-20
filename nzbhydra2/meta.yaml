@@ -1,6 +1,6 @@
 id: nzbhydra2
 name: NZBHydra2
-description: "Meta search aggregator for NZB indexers."
+description: "Meta-search for NZB indexers, with an API that *arr apps can use."
 links:
   homepage: https://github.com/theotherp/nzbhydra2
   documentation: https://github.com/theotherp/nzbhydra2#readme

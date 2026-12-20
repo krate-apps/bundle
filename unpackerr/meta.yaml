@@ -1,6 +1,6 @@
 id: unpackerr
 name: Unpackerr
-description: "Extracts archives from download clients into *arr import folders."
+description: "Extracts completed archives so Lidarr, Radarr, Readarr, and Sonarr can import them, and can also watch a download folder."
 links:
   homepage: https://unpackerr.zip/
   documentation: https://unpackerr.zip/docs

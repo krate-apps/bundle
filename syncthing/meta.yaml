@@ -1,6 +1,6 @@
 id: syncthing
 name: Syncthing
-description: "Continuous file synchronization between devices (GUI on loopback via Caddy)."
+description: "Continuous, decentralized file synchronization between your devices."
 links:
   homepage: https://syncthing.net/
   documentation: https://docs.syncthing.net/

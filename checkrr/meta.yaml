@@ -1,6 +1,6 @@
 id: checkrr
 name: Checkrr
-description: "Scans library files for corrupt media; can replace via Sonarr/Radarr."
+description: "Scans media files for corruption and can ask Sonarr or Radarr to replace damaged files."
 links:
   homepage: https://github.com/aetaric/checkrr
   documentation: https://github.com/aetaric/checkrr#readme

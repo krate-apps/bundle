@@ -1,6 +1,6 @@
 id: jackett
 name: Jackett
-description: "Torrent and NZB indexer proxy."
+description: "Indexer proxy that turns searches from Sonarr, Radarr, and similar apps into tracker queries and returns the results."
 links:
   homepage: https://github.com/Jackett/Jackett
   documentation: https://github.com/Jackett/Jackett/wiki

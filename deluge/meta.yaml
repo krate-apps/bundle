@@ -1,6 +1,6 @@
 id: deluge
 name: Deluge
-description: "Deluge BitTorrent client (deluged + Deluge-Web). Branch main (default) installs vendor slot 2.1.1; beta installs 2.2.0."
+description: "BitTorrent client with the deluged daemon and the Deluge-Web interface."
 links:
   homepage: https://deluge-torrent.org/
   documentation: https://dev.deluge-torrent.org/wiki/UserGuide

@@ -1,6 +1,6 @@
 id: navidrome
 name: Navidrome
-description: "Self-hosted music server and streamer compatible with Subsonic/Airsonic clients."
+description: "Self-hosted music server compatible with Subsonic and Airsonic clients."
 links:
   homepage: https://www.navidrome.org/
   documentation: https://www.navidrome.org/docs/

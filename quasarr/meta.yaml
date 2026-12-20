@@ -1,6 +1,6 @@
 id: quasarr
 name: Quasarr
-description: "Connects JDownloader with Radarr, Sonarr, Lidarr and LazyLibrarian. Requires FlareSolverr installed for the same user before install; configure its /v1 URL in the Quasarr setup UI. Subpath via QUASARR_URL_BASE patch + Caddy strip_prefix; subdomain recommended."
+description: "Connects JDownloader to Radarr, Sonarr, Lidarr, and Magazarr by acting as an indexer and download client for those apps."
 links:
   homepage: https://github.com/rix1337/Quasarr
   documentation: https://github.com/rix1337/Quasarr#readme

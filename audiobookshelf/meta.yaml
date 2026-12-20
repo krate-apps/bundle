@@ -1,6 +1,6 @@
 id: audiobookshelf
 name: Audiobookshelf
-description: "Self-hosted audiobook and podcast server with multi-user progress sync."
+description: "Self-hosted audiobook and podcast server with multi-user libraries and progress sync."
 links:
   homepage: https://www.audiobookshelf.org
   documentation: https://www.audiobookshelf.org/docs

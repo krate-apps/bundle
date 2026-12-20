@@ -1,6 +1,6 @@
 id: rtorrent
 name: rTorrent
-description: "rTorrent vendor binary and rtorrent@<user> service. Config ~/.config/rtorrent/.rtorrent.rc (0.16.23 dialect; migrate via update or bin/rtorrent-rc-convert.sh). tmux session rtorrent-<user>, SCGI /run/krate/user/<user>.rtorrent.sock. autogen port_range. Default slot: newest (0.16.23). Selectable via -B: 0.16.23, 0.16.11 (archived), 0.15.7."
+description: "BitTorrent client with a text interface, usually paired with a web UI such as ruTorrent or Flood."
 links:
   homepage: http://rakshasa.github.io/rtorrent/
   documentation: http://rakshasa.github.io/rtorrent/

@@ -1,6 +1,6 @@
 id: stremio
 name: Stremio
-description: "Stremio streaming server (server.js) for remote clients — ffmpeg transcoding on loopback behind Caddy."
+description: "Stremio streaming server that remote Stremio clients use, including ffmpeg transcoding."
 links:
   homepage: https://www.stremio.com/
   documentation: https://github.com/Stremio/server-docker

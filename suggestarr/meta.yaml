@@ -1,6 +1,6 @@
 id: suggestarr
 name: Suggestarr
-description: "Recommendations and download requests from media server activity."
+description: "Reads watch history from Plex, Jellyfin, or Emby and requests similar titles through Seerr, or directly in Radarr and Sonarr."
 links:
   homepage: https://github.com/giuseppe99barchetta/SuggestArr
   documentation: https://github.com/giuseppe99barchetta/SuggestArr#readme

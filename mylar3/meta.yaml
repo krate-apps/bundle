@@ -1,6 +1,6 @@
 id: mylar3
 name: Mylar3
-description: "Automated comic book (CBR/CBZ) downloader for NZB and torrents."
+description: "Comic collection manager that searches Usenet and torrents and organizes CBR and CBZ files."
 links:
   homepage: https://mylarcomics.com
   documentation: https://mylarcomics.com/docs/

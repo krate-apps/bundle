@@ -1,6 +1,6 @@
 id: posterr
 name: Posterr
-description: "Digital poster display for Plex, Sonarr and Radarr."
+description: "Shows a rotating poster display of titles from Plex, Sonarr, and Radarr."
 links:
   homepage: https://github.com/petersem/posterr
   documentation: https://github.com/petersem/posterr#readme

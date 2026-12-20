@@ -1,6 +1,6 @@
 id: novnc
 name: noVNC
-description: "Browser VNC client (GitHub noVNC + TigerVNC + websockify; localhost-only VNC with SecurityTypes None)."
+description: "Opens a remote graphical desktop in the browser through noVNC."
 links:
   homepage: https://novnc.com/
   documentation: https://github.com/novnc/noVNC

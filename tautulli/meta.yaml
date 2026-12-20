@@ -1,6 +1,6 @@
 id: tautulli
 name: Tautulli
-description: "Plex watch statistics and notifications."
+description: "Monitors Plex activity and records watch statistics and notifications."
 links:
   homepage: https://tautulli.com/
   documentation: https://github.com/Tautulli/Tautulli/wiki

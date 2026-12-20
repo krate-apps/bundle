@@ -1,6 +1,6 @@
 id: sonarr-naacky
 name: Sonarr (Snaacky)
-description: "Anime-focused fork of Sonarr v4 develop for CJK media."
+description: "Anime-focused Sonarr fork for CJK media, with season searches that use alternate titles."
 links:
   homepage: https://github.com/Snaacky/Sonarr
   documentation: https://github.com/Snaacky/Sonarr#readme

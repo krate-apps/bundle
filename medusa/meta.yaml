@@ -1,6 +1,6 @@
 id: medusa
 name: Medusa
-description: "Automatic TV show library manager for NZB and torrents (PyMedusa)."
+description: "Automatic TV library manager for Usenet and BitTorrent."
 links:
   homepage: https://pymedusa.com
   documentation: https://github.com/pymedusa/Medusa/wiki

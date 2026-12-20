@@ -1,6 +1,6 @@
 id: reiverr
 name: Reiverr
-description: "Combined UI for Jellyfin, TMDB, Radarr and Sonarr."
+description: "Self-hosted, TV-oriented media app that combines discovery, requests, a built-in torrent client, a library, and playback."
 links:
   homepage: https://github.com/aleksilassila/reiverr
   documentation: https://github.com/aleksilassila/reiverr#readme

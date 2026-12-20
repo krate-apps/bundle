@@ -1,6 +1,6 @@
 id: janitorr
 name: Janitorr
-description: "Cleans *arr and Jellyfin/Seerr libraries by age and disk space (no web UI)."
+description: "Deletes older media from Radarr and Sonarr when disk space runs low, and can clear matching Jellyfin or Emby items and Seerr requests."
 links:
   homepage: https://github.com/Schaka/janitorr
   documentation: https://github.com/Schaka/janitorr/wiki

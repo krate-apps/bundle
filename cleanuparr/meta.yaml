@@ -1,6 +1,6 @@
 id: cleanuparr
 name: Cleanuparr
-description: "Advanced download cleanup for the Servarr ecosystem."
+description: "Removes stalled, blocked, or unwanted downloads from the *arr queue and download clients, then searches again."
 links:
   homepage: https://github.com/Cleanuparr/Cleanuparr
   documentation: https://github.com/Cleanuparr/Cleanuparr#readme

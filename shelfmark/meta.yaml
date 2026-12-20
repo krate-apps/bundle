@@ -1,6 +1,6 @@
 id: shelfmark
 name: Shelfmark
-description: "Self-hosted ebook and audiobook search, request and download hub."
+description: "Self-hosted search and request hub for books and audiobooks across the sources and download clients you configure."
 links:
   homepage: https://github.com/calibrain/shelfmark
   documentation: https://github.com/calibrain/shelfmark/tree/main/docs

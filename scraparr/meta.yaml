@@ -1,6 +1,6 @@
 id: scraparr
 name: Scraparr
-description: "Prometheus metrics from *arr and related apps."
+description: "Exports Prometheus metrics from *arr apps and related tools."
 links:
   homepage: https://github.com/thecfu/scraparr
   documentation: https://github.com/thecfu/scraparr#readme

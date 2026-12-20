@@ -1,6 +1,6 @@
 id: quassel
 name: Quassel
-description: "Distributed IRC client core with a browser-based web interface."
+description: "IRC client split into a core that stays connected and clients, including a web interface, that attach to it."
 links:
   homepage: https://quassel-irc.org/
   documentation: https://bugs.quassel-irc.org/projects/quassel-irc/wiki

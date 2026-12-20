@@ -1,6 +1,6 @@
 id: rclone
 name: rclone
-description: "Cloud storage with guided OAuth/SA, FUSE mounts, mergerfs media/views, crypt, and scheduled cache→remote move."
+description: "Syncs, copies, and mounts files across cloud storage providers."
 links:
   homepage: https://rclone.org/
   documentation: https://rclone.org/docs/

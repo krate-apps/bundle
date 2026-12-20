@@ -1,6 +1,6 @@
 id: episeerr
 name: Episeerr
-description: "Sends and removes Sonarr episodes/seasons one at a time as played."
+description: "Sonarr companion that downloads chosen episodes, keeps the next ones ready as you watch, and can clean up watched files."
 links:
   homepage: https://github.com/Vansmak/episeerr
   documentation: https://github.com/Vansmak/episeerr#readme

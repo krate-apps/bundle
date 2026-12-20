@@ -1,6 +1,6 @@
 id: qbittorrent
 name: qBittorrent
-description: "qBittorrent-nox vendor binary at /{user}/qbittorrent via Caddy. Branch main/beta selects qBittorrent version (stable=min, beta=max); libtorrent v2 (default) or v1 via -lt."
+description: "BitTorrent client with a web interface."
 links:
   homepage: https://www.qbittorrent.org/
   documentation: https://github.com/qbittorrent/qBittorrent/wiki

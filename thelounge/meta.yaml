@@ -1,6 +1,6 @@
 id: thelounge
 name: The Lounge
-description: "Self-hosted web IRC client (pnpm install; private mode on loopback)."
+description: "Self-hosted IRC client that stays connected and is used from the browser."
 links:
   homepage: https://thelounge.chat/
   documentation: https://thelounge.chat/docs

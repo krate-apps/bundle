@@ -1,6 +1,6 @@
 id: autobrr
 name: Autobrr
-description: "Automation for torrent tracker IRC announces and downloads."
+description: "Watches IRC announce channels and Torznab or RSS feeds, then sends matching releases to download clients."
 links:
   homepage: https://autobrr.com
   documentation: https://autobrr.com/introduction

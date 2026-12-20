@@ -1,6 +1,6 @@
 id: tracearr
 name: Tracearr
-description: "Multi-server stream monitoring for Plex/Jellyfin/Emby (pnpm monorepo; needs Redis + Postgres — TimescaleDB preferred/optional; plain Postgres works short-term; JWT/COOKIE secrets auto-generated)."
+description: "Monitors streams and viewing analytics across Plex, Jellyfin, and Emby servers."
 links:
   homepage: https://github.com/connorgallopo/Tracearr
   documentation: https://docs.tracearr.com

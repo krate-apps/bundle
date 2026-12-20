@@ -1,6 +1,6 @@
 id: wizarr
 name: Wizarr
-description: "User invitation system for Plex, Jellyfin, Emby and related apps."
+description: "Invitation system for creating user accounts on Plex, Jellyfin, Emby, and related apps."
 links:
   homepage: https://github.com/wizarrrr/wizarr
   documentation: https://github.com/wizarrrr/wizarr#readme

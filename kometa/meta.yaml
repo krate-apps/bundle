@@ -1,6 +1,6 @@
 id: kometa
 name: Kometa
-description: "Metadata, collections and playlists for Plex/Jellyfin/Emby (CLI; no web UI)."
+description: "Command-line tool that updates metadata, collections, and playlists on Plex, Jellyfin, or Emby."
 links:
   homepage: https://github.com/Kometa-Team/Kometa
   documentation: https://kometa.wiki/

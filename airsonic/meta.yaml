@@ -1,6 +1,6 @@
 id: airsonic
 name: Airsonic
-description: "Airsonic-Advanced — self-hosted music streamer (Subsonic-compatible API)."
+description: "Self-hosted music streamer with a Subsonic-compatible API (Airsonic-Advanced)."
 links:
   homepage: https://github.com/airsonic-advanced/airsonic-advanced
   documentation: https://github.com/airsonic-advanced/airsonic-advanced/wiki

@@ -1,6 +1,6 @@
 id: seerr
 name: Seerr
-description: "Media request and discovery for Jellyfin, Plex and Emby."
+description: "Media discovery and request app for Jellyfin, Plex, and Emby users."
 links:
   homepage: https://github.com/seerr-team/seerr
   documentation: https://github.com/seerr-team/seerr#readme

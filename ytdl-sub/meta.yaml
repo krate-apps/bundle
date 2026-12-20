@@ -1,6 +1,6 @@
 id: ytdl-sub
 name: ytdl-sub
-description: "Automate yt-dlp downloads and metadata for media libraries (CLI; no web UI)."
+description: "Command-line tool that automates yt-dlp downloads and metadata for media libraries."
 links:
   homepage: https://ytdl-sub.readthedocs.io/
   documentation: https://ytdl-sub.readthedocs.io/en/latest/

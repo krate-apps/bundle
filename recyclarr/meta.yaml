@@ -1,6 +1,6 @@
 id: recyclarr
 name: Recyclarr
-description: "Syncs TRaSH guides to Sonarr and Radarr (no web UI)."
+description: "Syncs TRaSH Guides quality profiles and custom formats to Sonarr and Radarr."
 links:
   homepage: https://github.com/recyclarr/recyclarr
   documentation: https://recyclarr.dev/

@@ -1,6 +1,6 @@
 id: prefetcharr
 name: Prefetcharr
-description: "Prefetches the next Sonarr season while you watch on Jellyfin/Plex/Emby."
+description: "Asks Sonarr to fetch the next episodes of a show while you watch it on Jellyfin, Emby, or Plex."
 links:
   homepage: https://github.com/p-hueber/prefetcharr
   documentation: https://github.com/p-hueber/prefetcharr#readme

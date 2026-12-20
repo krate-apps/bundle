@@ -1,6 +1,6 @@
 id: sonarr4k
 name: Sonarr4K
-description: Sonarr4K application.
+description: "Second Sonarr instance for 4K series, kept separate from the main Sonarr library."
 links:
   homepage: https://sonarr.tv/
   documentation: https://wiki.servarr.com/Sonarr

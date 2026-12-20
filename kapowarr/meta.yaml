@@ -1,6 +1,6 @@
 id: kapowarr
 name: Kapowarr
-description: "Comic book library builder and manager."
+description: "Builds and manages a comic library: add volumes, download issues, then rename and organize the files."
 links:
   homepage: https://github.com/Casvt/Kapowarr
   documentation: https://github.com/Casvt/Kapowarr#readme

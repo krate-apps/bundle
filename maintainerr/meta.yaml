@@ -1,6 +1,6 @@
 id: maintainerr
 name: Maintainerr
-description: "Library maintenance rules for Plex/Jellyfin (pnpm turbo monorepo; Node 22.x; sharp/canvas native deps; mirrors docker/start.sh UI staging)."
+description: "Applies rules to Plex, Jellyfin, or Emby libraries and removes or unmonitors media after a grace period."
 links:
   homepage: https://github.com/Maintainerr/Maintainerr
   documentation: https://github.com/Maintainerr/Maintainerr#readme

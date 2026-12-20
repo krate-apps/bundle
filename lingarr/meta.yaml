@@ -1,6 +1,6 @@
 id: lingarr
 name: Lingarr
-description: "Automated subtitle translation for Radarr and Sonarr."
+description: "Translates subtitle files for movies and shows managed by Radarr and Sonarr."
 links:
   homepage: https://github.com/lingarr-translate/lingarr
   documentation: https://github.com/lingarr-translate/lingarr#readme

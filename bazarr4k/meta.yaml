@@ -1,6 +1,6 @@
 id: bazarr4k
 name: Bazarr4K
-description: "Bazarr instance dedicated to 4K libraries (separate port and data)."
+description: "Second Bazarr instance for 4K libraries, kept separate from the main Bazarr."
 links:
   homepage: https://bazarr.media/
   documentation: https://wiki.bazarr.media/

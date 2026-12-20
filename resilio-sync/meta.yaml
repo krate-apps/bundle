@@ -1,6 +1,6 @@
 id: resilio-sync
 name: Resilio Sync
-description: "Peer-to-peer file sync with a web UI."
+description: "Peer-to-peer file synchronization between devices, with a web interface."
 links:
   homepage: https://www.resilio.com/individuals/
   documentation: https://docs.linuxserver.io/images/docker-resilio-sync/

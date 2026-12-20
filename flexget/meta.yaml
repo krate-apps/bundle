@@ -1,6 +1,6 @@
 id: flexget
 name: FlexGet
-description: "Multipurpose automation for torrents, NZBs, and feeds; daemon with optional web UI."
+description: "Automation tool for torrents, NZBs, and feeds, driven by YAML recipes, with an optional web interface."
 links:
   homepage: https://flexget.com/
   documentation: https://flexget.com/

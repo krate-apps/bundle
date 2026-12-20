@@ -1,6 +1,6 @@
 id: plex
 name: Plex
-description: Client-server media server with apps for TV, mobile, and the web.
+description: "Media server that organizes movies, TV, music, and photos and streams them to Plex apps."
 links:
   homepage: https://www.plex.tv/
   documentation: https://support.plex.tv/

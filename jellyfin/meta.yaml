@@ -1,6 +1,6 @@
 id: jellyfin
 name: Jellyfin
-description: Free software media server for movies, TV, music, and photos.
+description: "Free software media server for movies, TV, music, and photos, streamed to your own apps."
 links:
   homepage: https://jellyfin.org/
   documentation: https://jellyfin.org/docs/

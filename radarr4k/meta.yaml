@@ -1,6 +1,6 @@
 id: radarr4k
 name: Radarr4K
-description: Radarr4K application.
+description: "Second Radarr instance for 4K movies, kept separate from the main Radarr library."
 links:
   homepage: https://radarr.video/
   documentation: https://wiki.servarr.com/Radarr

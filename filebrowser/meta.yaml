@@ -1,6 +1,6 @@
 id: filebrowser
 name: Filebrowser
-description: "Web file manager for the user home directory."
+description: "Web file manager for browsing, uploading, and sharing files, with separate user directories."
 links:
   homepage: https://filebrowser.org/
   documentation: https://filebrowser.org/

@@ -1,6 +1,6 @@
 id: sickgear
 name: SickGear
-description: "Stable TV show PVR for Usenet and BitTorrent (SickBeard descendant)."
+description: "TV show library manager for Usenet and BitTorrent, descended from Sick Beard."
 links:
   homepage: https://github.com/SickGear/SickGear
   documentation: https://github.com/SickGear/SickGear/wiki

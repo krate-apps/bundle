@@ -1,8 +1,6 @@
 id: byparr
 name: Byparr
-description: "Successeur communautaire de FlareSolverr basé sur Camoufox /
-  Playwright (FastAPI). KRATE clone le dépôt Git, gère le venv via uv et
-  expose l'API /v1 derrière systemd — sans Docker."
+description: "FlareSolverr-compatible proxy that loads pages in a patched Firefox and returns the page, cookies, and user agent."
 links:
   homepage: https://github.com/ThePhaseless/Byparr
   documentation: https://github.com/ThePhaseless/Byparr#readme

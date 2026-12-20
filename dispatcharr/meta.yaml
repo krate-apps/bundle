@@ -1,6 +1,6 @@
 id: dispatcharr
 name: Dispatcharr
-description: "Self-hosted IPTV and EPG management with proxying for Plex, Jellyfin and Emby."
+description: "Self-hosted IPTV and program-guide manager that can proxy channels to Plex, Jellyfin, and Emby."
 links:
   homepage: https://github.com/Dispatcharr/Dispatcharr
   documentation: https://dispatcharr.github.io/Dispatcharr-Docs/

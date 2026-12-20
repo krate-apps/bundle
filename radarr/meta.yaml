@@ -1,6 +1,6 @@
 id: radarr
 name: Radarr
-description: Radarr
+description: "Movie collection manager for Usenet and BitTorrent that monitors, downloads, sorts, and renames films."
 links:
   homepage: https://radarr.video/
   documentation: https://wiki.servarr.com/Radarr

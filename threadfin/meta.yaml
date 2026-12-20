@@ -1,6 +1,6 @@
 id: threadfin
 name: Threadfin
-description: "IPTV proxy and EPG toolkit (xTeVe successor)."
+description: "IPTV proxy and program-guide toolkit that presents channels to Plex, Jellyfin, or Emby."
 links:
   homepage: https://github.com/Threadfin/Threadfin
   documentation: https://github.com/Threadfin/Threadfin#readme

@@ -1,6 +1,6 @@
 id: nextcloud
 name: Nextcloud
-description: "Self-hosted file sync and collaboration (official zip + PHP built-in server; SQLite)."
+description: "Self-hosted file sync and collaboration suite for files, calendars, and contacts."
 links:
   homepage: https://nextcloud.com/
   documentation: https://docs.nextcloud.com/server/latest/admin_manual/
