@@ -15,6 +15,7 @@ dependencies:
 install:
   # Vendor slots from krate-apps/snapshots (BINARIES_CATALOG). Not git branches:
   # main/stable = newest unlocked normal release; beta = newest unlocked pre-release.
+  # -B selects any unlocked packaged slot. Resolved by binary::slot::resolve.
   release:
     branches:
       main: stable
