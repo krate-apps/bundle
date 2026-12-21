@@ -17,12 +17,25 @@ $krateProfilePath = $_SERVER['RU_PROFILE_PATH'] ?? $_ENV['RU_PROFILE_PATH'] ?? '
 
 // Recover username when FPM wiped REMOTE_USER but left RU_* (or only the socket path).
 if ($krateRuUser === '' && $krateScgiHost !== ''
-	&& preg_match('#/run/krate/user/([a-z_][a-z0-9_-]*)\.rtorrent\.sock#i', $krateScgiHost, $krateM)) {
+	&& preg_match('#/run/krate/user/([A-Za-z_][A-Za-z0-9_-]*)\.rtorrent\.sock#', $krateScgiHost, $krateM)) {
 	$krateRuUser = $krateM[1];
 }
 if ($krateRuUser === '' && $krateProfilePath !== ''
-	&& preg_match('#/rutorrent/([a-z_][a-z0-9_-]*)/?$#i', $krateProfilePath, $krateM)) {
+	&& preg_match('#/rutorrent/([A-Za-z_][A-Za-z0-9_-]*)/?$#', $krateProfilePath, $krateM)) {
 	$krateRuUser = $krateM[1];
+}
+
+// Unix homes and SCGI sockets keep the account spelling. ruTorrent may still
+// look up a lowercase login, so resolve the matching /home entry when needed.
+$krateUnixUser = $krateRuUser;
+if ($krateUnixUser !== '' && !is_dir('/home/' . $krateUnixUser)) {
+	foreach (glob('/home/*', GLOB_ONLYDIR) ?: array() as $krateHome) {
+		$krateHomeUser = basename($krateHome);
+		if (strcasecmp($krateHomeUser, $krateUnixUser) === 0) {
+			$krateUnixUser = $krateHomeUser;
+			break;
+		}
+	}
 }
 
 if ($krateScgiHost !== '') {
@@ -30,16 +43,15 @@ if ($krateScgiHost !== '') {
 	$scgi_host = $krateScgiHost;
 }
 
-if ($krateRuUser !== '' && preg_match('/^[a-z_][a-z0-9_-]*$/i', $krateRuUser)) {
-	$krateRuUser = strtolower($krateRuUser);
+if ($krateUnixUser !== '' && preg_match('/^[a-z_][a-z0-9_-]*$/i', $krateUnixUser)) {
 	$forbidUserSettings = true;
 	$localHostedMode = true;
 
-	$topDirectory = '/home/' . $krateRuUser . '/medias/rtorrent/';
-	$profilePath = '/var/lib/krate/rutorrent/' . $krateRuUser;
+	$topDirectory = '/home/' . $krateUnixUser . '/medias/rtorrent/';
+	$profilePath = '/var/lib/krate/rutorrent/' . $krateUnixUser;
 	$profileMask = 0770;
-	$tempDirectory = '/home/' . $krateRuUser . '/.tmp/rtorrent/';
-	$krateLogsDir = '/home/' . $krateRuUser . '/medias/rtorrent/logs';
+	$tempDirectory = '/home/' . $krateUnixUser . '/.tmp/rtorrent/';
+	$krateLogsDir = '/home/' . $krateUnixUser . '/medias/rtorrent/logs';
 	$log_file = $krateLogsDir . '/rutorrent.log';
 
 	$rpcLogCalls = false;
@@ -48,12 +60,12 @@ if ($krateRuUser !== '' && preg_match('/^[a-z_][a-z0-9_-]*$/i', $krateRuUser)) {
 	$do_diagnostic = false;
 
 	$scgi_port = 0;
-	$scgi_host = 'unix:///run/krate/user/' . $krateRuUser . '.rtorrent.sock';
+	$scgi_host = 'unix:///run/krate/user/' . $krateUnixUser . '.rtorrent.sock';
 	$XMLRPCMountPoint = '/RPC2';
 
 	// Copies in ~/.local/bin (see rtorrent/rutorrent handler); avoid symlinks into ~/.krate/active (www-data cannot traverse).
-	$krateLocalBin = '/home/' . $krateRuUser . '/.local/bin';
-	$krateVendorBin = '/home/' . $krateRuUser . '/.krate/active/rtorrent/usr/bin';
+	$krateLocalBin = '/home/' . $krateUnixUser . '/.local/bin';
+	$krateVendorBin = '/home/' . $krateUnixUser . '/.krate/active/rtorrent/usr/bin';
 	$pathToExternals = array_merge(
 		is_array($pathToExternals ?? null) ? $pathToExternals : [],
 		array(
