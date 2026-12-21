@@ -20,6 +20,7 @@ ui_options:
     label: app.branch
   versions:
     options:
+      - "0.16.31"
       - "0.16.30"
       - "0.16.29"
       - "0.16.28"

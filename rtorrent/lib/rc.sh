@@ -5,6 +5,8 @@ set -euo pipefail
 
 # Canonical rc dialect threshold: schedule2/encoding.add break without -D from 0.16.14+.
 _RC_MODERN_SINCE="0.16.14"
+# Log groups: 0.16.26 replaced info/warn/error/critical with errors/events/debug_trace.
+_RC_NEW_LOGS_SINCE="0.16.26"
 # Defaults when reverse-injecting legacy socket ceilings (aligned with LimitNOFILE=16384).
 _RC_LEGACY_MAX_OPEN_FILES="4096"
 _RC_LEGACY_MAX_OPEN_SOCKETS="4096"
@@ -25,6 +27,13 @@ _rc_is_modern() {
 	[[ "$(printf '%s\n' "${_RC_MODERN_SINCE}" "${ver}" | sort -V | head -n1)" == "${_RC_MODERN_SINCE}" ]]
 }
 
+# True when version expects errors/events/debug_trace log groups.
+_rc_uses_new_logs() {
+	local ver="${1:-}"
+	[[ -n "${ver}" ]] || return 1
+	[[ "$(printf '%s\n' "${_RC_NEW_LOGS_SINCE}" "${ver}" | sort -V | head -n1)" == "${_RC_NEW_LOGS_SINCE}" ]]
+}
+
 # Exit 0 when from/to cross the modern dialect boundary (or either side unknown).
 _rc_dialect_changed() {
 	local from="${1:-}" to="${2:-}"
@@ -35,6 +44,26 @@ _rc_dialect_changed() {
 	else
 		_rc_is_modern "${to}" && return 0 || return 1
 	fi
+}
+
+# Exit 0 when from/to cross the 0.16.26 log-group boundary (or from is unknown).
+_rc_log_dialect_changed() {
+	local from="${1:-}" to="${2:-}"
+	[[ -n "${to}" ]] || return 1
+	[[ -n "${from}" ]] || return 0
+	if _rc_uses_new_logs "${from}"; then
+		_rc_uses_new_logs "${to}" && return 1 || return 0
+	else
+		_rc_uses_new_logs "${to}" && return 0 || return 1
+	fi
+}
+
+# Exit 0 when a slot switch needs a rewritten .rtorrent.rc (commands and/or logs).
+_rc_config_changed() {
+	local from="${1:-}" to="${2:-}"
+	_rc_dialect_changed "${from}" "${to}" && return 0
+	_rc_log_dialect_changed "${from}" "${to}" && return 0
+	return 1
 }
 
 # Raise global open limits below 512 (avoids rTorrent crash on 0.16.13+).
@@ -136,15 +165,59 @@ _rc_ensure_session_fdatasync() {
 
 # Production defaults that keep SCGI responsive (idempotent; safe on user rcs).
 # - preload type 2 blocks the event loop while touching piece data
-# - debug/connection log channels flood disk under peer churn
+# - debug/debug_trace/connection log channels flood disk under peer churn
 _rc_harden_scgi_responsiveness() {
 	local rc_path="${1:?}"
 	[[ -f "${rc_path}" ]] || return 0
 	sed -i -E \
 		-e 's/^([[:space:]]*pieces\.preload\.type\.set[[:space:]]*=[[:space:]]*)2([[:space:]]*(#.*)?)?$/\10\2/' \
 		-e '/^[[:space:]]*log\.add_output[[:space:]]*=[[:space:]]*"debug"[[:space:]]*,/d' \
+		-e '/^[[:space:]]*log\.add_output[[:space:]]*=[[:space:]]*"debug_trace"[[:space:]]*,/d' \
 		-e '/^[[:space:]]*log\.add_output[[:space:]]*=[[:space:]]*"connection"[[:space:]]*,/d' \
 		"${rc_path}"
+}
+
+# Map a log.add_output group to the names accepted by <slot>.
+_rc_map_log_group() {
+	local group="${1:?}" target_slot="${2:?}"
+	if _rc_uses_new_logs "${target_slot}"; then
+		case "${group}" in
+		critical | error | warn) printf 'errors' ;;
+		notice | info) printf 'events' ;;
+		debug) printf 'debug_trace' ;;
+		*) printf '%s' "${group}" ;;
+		esac
+	else
+		case "${group}" in
+		errors) printf 'error' ;;
+		events) printf 'info' ;;
+		debug_trace) printf 'debug' ;;
+		*) printf '%s' "${group}" ;;
+		esac
+	fi
+}
+
+# Rewrite log.add_output groups for the target slot and drop duplicate pairs.
+_rc_sync_log_groups() {
+	local rc_path="${1:?}" target_slot="${2:?}" out line prefix group rest mapped
+	[[ -f "${rc_path}" ]] || return 0
+	out="$(mktemp)"
+	declare -A seen=()
+	while IFS= read -r line || [[ -n "${line}" ]]; do
+		if [[ "${line}" =~ ^([[:space:]]*log\.add_output[[:space:]]*=[[:space:]]*\")([^\"]+)(\".*)$ ]]; then
+			prefix="${BASH_REMATCH[1]}"
+			group="${BASH_REMATCH[2]}"
+			rest="${BASH_REMATCH[3]}"
+			mapped="$(_rc_map_log_group "${group}" "${target_slot}")"
+			line="${prefix}${mapped}${rest}"
+			if [[ -n "${seen[${mapped}|${rest}]:-}" ]]; then
+				continue
+			fi
+			seen["${mapped}|${rest}"]=1
+		fi
+		printf '%s\n' "${line}"
+	done <"${rc_path}" >"${out}"
+	mv -f "${out}" "${rc_path}"
 }
 
 # Legacy (pre-0.16.14) → canonical 0.16.14+ syntax. Idempotent.
@@ -165,6 +238,21 @@ _rc_patch_forward() {
 		-e 's/network\.port_random\.set/network.listen.port.random.set/g' \
 		-e 's/network\.http\.max_open\.set/system.sockets.http.min_alloc.set/g' \
 		-e 's/network\.max_open_files\.set/system.sockets.files.min_alloc.set/g' \
+		-e 's/^[[:space:]]*bind[[:space:]]*=/network.bind_address.set =/' \
+		-e 's/^[[:space:]]*ip[[:space:]]*=/network.local_address.set =/' \
+		-e 's/^[[:space:]]*port_random[[:space:]]*=/network.listen.port.random.set =/' \
+		-e 's/^[[:space:]]*proxy_address[[:space:]]*=/network.proxy.http.set =/' \
+		-e 's/^[[:space:]]*dht[[:space:]]*=/dht.mode.set =/' \
+		-e 's/^[[:space:]]*max_memory_usage[[:space:]]*=/pieces.memory.max.set =/' \
+		-e 's/^[[:space:]]*key_layout[[:space:]]*=/keys.layout.set =/' \
+		-e 's/^[[:space:]]*torrent_list_layout[[:space:]]*=/ui.torrent_list.layout.set =/' \
+		-e 's/dht\.port\.set/dht.override_port.set/g' \
+		"${rc_path}"
+	# These names are gone without -D; a leftover line aborts startup.
+	sed -i \
+		-e '/^[[:space:]]*network\.port_open\.set[[:space:]]*=/d' \
+		-e '/^[[:space:]]*throttle\.ip[[:space:]]*=/d' \
+		-e '/^[[:space:]]*file\.append[[:space:]]*=/d' \
 		"${rc_path}"
 	# Legacy global ceiling → modern max_size; drop adjust_alloc (budget math aborts startup).
 	sed -i \
@@ -251,6 +339,8 @@ _rc_patch() {
 	else
 		_rc_patch_reverse "${rc_path}"
 	fi
+	_rc_sync_log_groups "${rc_path}" "${target_slot}"
+	_rc_harden_scgi_responsiveness "${rc_path}"
 }
 
 # Apply conversion to a copy; print unified diff. Exit 0 always when dry-run succeeds.

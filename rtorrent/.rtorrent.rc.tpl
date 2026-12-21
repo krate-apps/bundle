@@ -1,5 +1,5 @@
 #
-# rTorrent configuration (KRATE template — 0.16.23 canonical syntax)
+# rTorrent configuration (KRATE template — 0.16.31 canonical syntax)
 # Canonical paths (do not change without updating manifest + ruTorrent/Flood):
 #   Config:  /home/{{USERNAME}}/.config/rtorrent/.rtorrent.rc
 #   Medias:  /home/{{USERNAME}}/medias/rtorrent  ({{DATA_DIR}} — survives uninstall)
@@ -33,15 +33,14 @@ system.daemon.set = false
 # =============================================================================
 # 3. File logging (before SCGI so startup failures are captured)
 # =============================================================================
-# Keep info/warn/error only. debug + connection flood the disk and stall the
+# Keep errors/events only. debug_trace + connection flood the disk and stall the
 # single-threaded event loop (SCGI / ruTorrent timeouts under load).
+# Slots older than 0.16.26 rewrite these groups back to error/info.
 log.execute = (cat, (cfg.logs), "/execute.log")
 print = (cat, "Logging to ", (cfg.logfile))
 log.open_file = "log", (cfg.logfile)
-log.add_output = "info", "log"
-log.add_output = "warn", "log"
-log.add_output = "error", "log"
-log.add_output = "critical", "log"
+log.add_output = "errors", "log"
+log.add_output = "events", "log"
 
 # =============================================================================
 # 4. BitTorrent networking — ports, DHT/PEX, encryption

@@ -3,7 +3,7 @@
 # Usage:
 #   rtorrent-rc-convert.sh <username> [<slot>] [--dry-run]
 # Examples:
-#   rtorrent-rc-convert.sh alice 0.16.23 --dry-run
+#   rtorrent-rc-convert.sh alice 0.16.31 --dry-run
 #   rtorrent-rc-convert.sh alice 0.15.7
 set -euo pipefail
 
@@ -16,7 +16,7 @@ usage() {
 Usage: rtorrent-rc-convert.sh <username> [<slot>] [--dry-run]
 
   Convert ~/.config/rtorrent/.rtorrent.rc to the dialect of <slot>
-  (modern ≥ 0.16.14, legacy otherwise). Does not start/stop the service.
+  (commands ≥ 0.16.14, log groups ≥ 0.16.26). Does not start/stop the service.
 
   If <slot> is omitted, uses the version linked at ~/.krate/active/rtorrent.
   --dry-run prints a unified diff and leaves the file unchanged.

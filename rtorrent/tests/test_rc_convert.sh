@@ -61,6 +61,10 @@ test_rc_is_modern_success() {
 		_fail "0.16.23 should be modern"
 		return
 	}
+	_rc_is_modern "0.16.31" || {
+		_fail "0.16.31 should be modern"
+		return
+	}
 	_ok "rc_is_modern success"
 }
 
@@ -305,10 +309,135 @@ test_dialect_changed() {
 		return
 	fi
 	if _rc_dialect_changed "0.15.7" "0.15.7"; then
-		_fail "same legacy slot should not change dialect"
+		_fail "same 0.15.x slot should not change dialect"
 		return
 	fi
 	_ok "dialect_changed"
+}
+
+test_log_dialect_changed() {
+	_rc_uses_new_logs "0.16.26" || {
+		_fail "0.16.26 should use new log groups"
+		return
+	}
+	_rc_uses_new_logs "0.16.31" || {
+		_fail "0.16.31 should use new log groups"
+		return
+	}
+	if _rc_uses_new_logs "0.16.25"; then
+		_fail "0.16.25 should keep old log groups"
+		return
+	fi
+	_rc_log_dialect_changed "0.16.25" "0.16.31" || {
+		_fail "0.16.25→0.16.31 should change log groups"
+		return
+	}
+	_rc_config_changed "0.16.25" "0.16.31" || {
+		_fail "0.16.25→0.16.31 should rewrite rc"
+		return
+	}
+	if _rc_log_dialect_changed "0.16.30" "0.16.31"; then
+		_fail "same new-log slots should not change log groups"
+		return
+	fi
+	_ok "log_dialect_changed"
+}
+
+test_sync_log_groups_forward() {
+	local rc="${TMP}/logs_fwd.rc"
+	cat >"${rc}" <<'EOF'
+log.add_output = "info", "log"
+log.add_output = "warn", "log"
+log.add_output = "error", "log"
+log.add_output = "critical", "log"
+log.add_output = "debug", "log"
+EOF
+	_rc_patch "${rc}" "0.16.31"
+	grep -qE '^log\.add_output = "events", "log"$' "${rc}" || {
+		_fail "info was not rewritten to events"
+		return
+	}
+	grep -qE '^log\.add_output = "errors", "log"$' "${rc}" || {
+		_fail "error/warn/critical were not rewritten to errors"
+		return
+	}
+	grep -qE 'log\.add_output = "(info|warn|error|critical|debug|debug_trace)"' "${rc}" && {
+		_fail "old or noisy log groups still present"
+		return
+	}
+	local n
+	n="$(grep -cE '^log\.add_output = "errors"' "${rc}" || true)"
+	[[ "${n}" -eq 1 ]] || {
+		_fail "errors log group duplicated (n=${n})"
+		return
+	}
+	_ok "sync_log_groups forward"
+}
+
+test_sync_log_groups_reverse() {
+	local rc="${TMP}/logs_rev.rc"
+	cp "${APP_DIR}/.rtorrent.rc.tpl" "${rc}"
+	sed -i -e 's|{{USERNAME}}|alice|g' -e 's|{{PORT_RANGE}}|1-1|g' \
+		-e 's|{{DATA_DIR}}|/d|g' -e 's|{{DOWNLOADS_DIR}}|/dl|g' \
+		-e 's|{{LOGS_DIR}}|/l|g' -e 's|{{SESSION_DIR}}|/s|g' -e 's|{{WATCH_DIR}}|/w|g' "${rc}"
+	_rc_patch "${rc}" "0.15.7"
+	grep -qE '^log\.add_output = "error", "log"$' "${rc}" || {
+		_fail "errors was not rewritten to error"
+		return
+	}
+	grep -qE '^log\.add_output = "info", "log"$' "${rc}" || {
+		_fail "events was not rewritten to info"
+		return
+	}
+	grep -qE 'log\.add_output = "(errors|events|debug_trace)"' "${rc}" && {
+		_fail "new log groups still present on 0.15.7"
+		return
+	}
+	_rc_patch "${rc}" "0.16.23"
+	grep -qE '^log\.add_output = "info", "log"$' "${rc}" || {
+		_fail "0.16.23 should keep old log groups"
+		return
+	}
+	_ok "sync_log_groups reverse"
+}
+
+test_forward_deprecated_aliases() {
+	local rc="${TMP}/aliases.rc"
+	cat >"${rc}" <<'EOF'
+bind = 127.0.0.1
+ip = 127.0.0.1
+dht = disable
+max_memory_usage = 512M
+dht.port.set = 6881
+network.port_open.set = yes
+throttle.ip = 1
+EOF
+	_rc_patch_forward "${rc}"
+	grep -qE '^network\.bind_address\.set = 127\.0\.0\.1$' "${rc}" || {
+		_fail "bind not converted"
+		return
+	}
+	grep -qE '^network\.local_address\.set = 127\.0\.0\.1$' "${rc}" || {
+		_fail "ip not converted"
+		return
+	}
+	grep -qE '^dht\.mode\.set = disable$' "${rc}" || {
+		_fail "dht not converted"
+		return
+	}
+	grep -qE '^pieces\.memory\.max\.set = 512M$' "${rc}" || {
+		_fail "max_memory_usage not converted"
+		return
+	}
+	grep -qE '^dht\.override_port\.set = 6881$' "${rc}" || {
+		_fail "dht.port.set not converted"
+		return
+	}
+	grep -qE 'network\.port_open\.set|throttle\.ip' "${rc}" && {
+		_fail "removed commands still present"
+		return
+	}
+	_ok "forward deprecated aliases"
 }
 
 test_fdatasync_inject_on_reverse() {
@@ -435,9 +564,21 @@ test_template_scgi_safe_defaults() {
 		_fail "template preload must be 0"
 		return
 	}
-	grep -qE '^[[:space:]]*log\.add_output[[:space:]]*=[[:space:]]*"(debug|connection)"' \
+	grep -qE '^[[:space:]]*log\.add_output[[:space:]]*=[[:space:]]*"(debug|debug_trace|connection)"' \
 		"${APP_DIR}/.rtorrent.rc.tpl" && {
 		_fail "template must not enable debug/connection logs"
+		return
+	}
+	grep -qE '^log\.add_output = "errors", "log"$' "${APP_DIR}/.rtorrent.rc.tpl" || {
+		_fail "template must log errors"
+		return
+	}
+	grep -qE '^log\.add_output = "events", "log"$' "${APP_DIR}/.rtorrent.rc.tpl" || {
+		_fail "template must log events"
+		return
+	}
+	grep -qE 'log\.add_output = "(info|warn|error|critical)"' "${APP_DIR}/.rtorrent.rc.tpl" && {
+		_fail "template must not use pre-0.16.26 log groups"
 		return
 	}
 	_ok "template scgi-safe defaults"
@@ -457,6 +598,10 @@ test_port_range_from_rc_failure_missing
 test_sync_port_range_success
 test_sync_port_range_failure_empty
 test_dialect_changed
+test_log_dialect_changed
+test_sync_log_groups_forward
+test_sync_log_groups_reverse
+test_forward_deprecated_aliases
 test_fdatasync_inject_on_reverse
 test_fdatasync_preserves_user_value
 test_fdatasync_drop_on_forward
