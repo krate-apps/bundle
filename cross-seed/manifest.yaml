@@ -60,6 +60,7 @@ files:
   config:
     - /home/%i/.config/cross-seed/config.js
     - /home/%i/.krate/applications/cross-seed.env
+    - /home/%i/.cross-seed
   proxy:
     - /etc/caddy/softwares/%i.cross-seed.caddy
   binary:
