@@ -5,10 +5,12 @@ proxy:
 runtime:
   kind: systemd
   service_template: calibre@.service
+  extra_service_templates:
+    - calibre-server@.service
 dependencies:
   apt:
     common:
-      packages: calibre ca-certificates curl python3 build-essential imagemagick sqlite3
+      packages: calibre ca-certificates curl python3 build-essential imagemagick sqlite3 psutils file
 install:
   layout:
     backup_dir: /home/%i/.krate/backups/calibre
