@@ -8,7 +8,7 @@ runtime:
 dependencies:
   apt:
     common:
-      packages: git curl ca-certificates libdbus-glib-1-2 libxt6 libnss3 libnspr4 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libgtk-3-0 libgdk-pixbuf-2.0-0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libxkbcommon0 libpango-1.0-0 libcairo2 libasound2 libatspi2.0-0 libxshmfence1 libxslt1.1 fonts-liberation libxtst6
+      packages: git curl ca-certificates xvfb libdbus-glib-1-2 libxt6 libnss3 libnspr4 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libgtk-3-0 libgdk-pixbuf-2.0-0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libxkbcommon0 libpango-1.0-0 libcairo2 libasound2 libatspi2.0-0 libxshmfence1 libxslt1.1 fonts-liberation libxtst6
 install:
   release:
     # Upstream has no develop/beta branch — main is the only clone ref; -b beta == main.
@@ -19,6 +19,7 @@ install:
       beta: main
   layout:
     install_dir: /opt/%i/byparr
+    data_dir: /home/%i/.config/byparr
     backup_dir: /home/%i/.krate/backups/byparr
     temp_dir: /home/%i/.tmp/byparr
   executable:
@@ -48,7 +49,7 @@ systemd:
       - /bin/mkdir
       - -p
       - /home/%i/.tmp/byparr
-      - /home/%i/.cache/camoufox
+      - /home/%i/.cache/invisible-playwright
       - /home/%i/.cache/ms-playwright
       - /home/%i/.cache/uv
       - /home/%i/.local/share/uv
@@ -63,13 +64,17 @@ files:
     - /opt/%i/byparr/.venv/bin/python
 autogen:
   - default_port
+version:
+  probes:
+    - type: file
+      path: "{data_dir}/VERSION"
 security:
   network: true
   filesystem:
     read_write:
       - /opt/%i/byparr/.venv
       - /home/%i/.tmp/byparr
-      - /home/%i/.cache/camoufox
+      - /home/%i/.cache/invisible-playwright
       - /home/%i/.cache/ms-playwright
       - /home/%i/.cache/uv
       - /home/%i/.local/share/uv
