@@ -6,7 +6,7 @@ runtime:
 dependencies:
   apt:
     common:
-      packages: default-jre-headless ffmpeg lame curl ca-certificates
+      packages: default-jre-headless ffmpeg lame curl ca-certificates unzip python3
 install:
   layout:
     backup_dir: /home/%i/.krate/backups/airsonic
@@ -49,6 +49,7 @@ systemd:
       - --add-opens
       - java.base/java.io=ALL-UNNAMED
       - -Djava.awt.headless=true
+      - -Djava.io.tmpdir=/home/%i/.tmp/airsonic
       - -Dserver.address=127.0.0.1
       - -Dserver.port=${AIRSONIC_PORT}
       - -Dairsonic.home=${AIRSONIC_HOME}
@@ -65,6 +66,18 @@ files:
     - /opt/%i/airsonic/airsonic.war
 autogen:
   - default_port
+version:
+  probes:
+    - type: executable
+      cmd: /usr/bin/unzip
+      args: "-p {install_dir}/airsonic.war META-INF/maven/org.airsonic.player/airsonic-main/pom.properties"
+      regex: "version=([^[:space:]]+)"
+    - type: executable
+      cmd: /usr/bin/unzip
+      args: "-p {install_dir}/airsonic.war META-INF/MANIFEST.MF"
+      regex: "Implementation-Version:[[:space:]]*([^[:space:]]+)"
+    - type: file
+      path: "{data_dir}/VERSION"
 security:
   network: true
   filesystem:

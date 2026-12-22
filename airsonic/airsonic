@@ -6,9 +6,26 @@
 # @description Airsonic-Advanced — GitHub airsonic.war + JRE on loopback with Caddy.
 set -euo pipefail
 
+# GitHub tags such as 11.0.0-SNAPSHOT.20240424015024 do not normalize, so
+# fetch_file cannot stamp VERSION. Read the Maven coordinates inside the WAR.
+_write_version() {
+	local ver="" war="${install_dir}/airsonic.war"
+	if [[ -f "${war}" ]] && command -v unzip >/dev/null; then
+		ver="$(unzip -p "${war}" META-INF/maven/org.airsonic.player/airsonic-main/pom.properties 2>/dev/null \
+			| sed -n 's/^version=//p' | head -n1 || true)"
+		ver="${ver//$'\r'/}"
+		if [[ -z "${ver}" ]]; then
+			ver="$(unzip -p "${war}" META-INF/MANIFEST.MF 2>/dev/null \
+				| sed -n 's/^Implementation-Version:[[:space:]]*//p' | tr -d '\r' | head -n1 || true)"
+		fi
+	fi
+	app::write_version "${ver}" || true
+}
+
 _add() {
 	mkdir -p "${install_dir}"
 	app::release::fetch_file "$(app::cfg install.release.asset)" "${install_dir}/airsonic.war"
+	_write_version
 	_config
 	_secure
 }
@@ -34,6 +51,8 @@ _config() {
 }
 
 # REST helpers — API max is 1.15.0; adminRole defaults to false; REST cannot delete "admin".
+# Airsonic-Advanced adds credentials instead of replacing them, so changePassword
+# leaves the factory admin:admin login active until that credential is deleted.
 _rest() {
 	local method="${1:?}" u="${2:?}" p="${3:?}"
 	shift 3
@@ -42,6 +61,79 @@ _rest() {
 		"$@" "${_airsonic_rest}/${method}"
 }
 _ok() { grep -q '"status"[[:space:]]*:[[:space:]]*"ok"' <<<"${1:-}"; }
+
+_csrf_from() {
+	sed -n 's/.*name="_csrf" value="\([^"]*\)".*/\1/p' | head -n1
+}
+
+_drop_factory_admin_credential() {
+	local base="${1:?}" admin_password="${2:?}" jar html csrf post
+	jar="$(mktemp)"
+	html="$(mktemp)"
+	post="$(mktemp)"
+	csrf="$(curl -sS -c "${jar}" -b "${jar}" --max-time 15 "${base}/login" | _csrf_from)"
+	[[ -n "${csrf}" ]] || {
+		rm -f "${jar}" "${html}" "${post}"
+		return 1
+	}
+	curl -sS -o /dev/null -c "${jar}" -b "${jar}" --max-time 15 \
+		--data-urlencode "_csrf=${csrf}" \
+		--data-urlencode "j_username=admin" \
+		--data-urlencode "j_password=${admin_password}" \
+		"${base}/login" || true
+	curl -sS -c "${jar}" -b "${jar}" --max-time 15 "${base}/credentialsSettings.view" >"${html}"
+	python3 - "${html}" "${post}" <<'PY'
+import re, sys, urllib.parse
+from pathlib import Path
+
+html = Path(sys.argv[1]).read_text(errors="replace")
+csrf_m = re.search(r'name="_csrf" value="([^"]+)"', html)
+if not csrf_m:
+    sys.exit(1)
+method_m = re.search(r'name="_method"[^>]*value="([^"]+)"', html)
+data = [("_csrf", csrf_m.group(1))]
+if method_m:
+    data.append(("_method", method_m.group(1)))
+rows = []
+for idx in sorted({int(n) for n in re.findall(r"credentials\[(\d+)\]\.hash", html)}):
+    enc_block = re.search(rf'name="credentials\[{idx}\]\.encoder".*?</select>', html, re.S)
+    hash_m = re.search(rf'name="credentials\[{idx}\]\.hash"[^>]*value="([^"]*)"', html)
+    if not enc_block or not hash_m:
+        sys.exit(1)
+    enc_m = re.search(r'selected="selected" value="([^"]+)"', enc_block.group(0))
+    if not enc_m:
+        sys.exit(1)
+    rows.append((str(idx), enc_m.group(1), hash_m.group(1)))
+if len(rows) < 2:
+    sys.exit(1)
+legacy = 0
+for idx, enc, cred_hash in rows:
+    data.extend([
+        (f"credentials[{idx}].encoder", enc),
+        (f"credentials[{idx}].expiration", ""),
+        (f"credentials[{idx}].hash", cred_hash),
+        (f"_credentials[{idx}].markedForDeletion", "on"),
+    ])
+    if enc.startswith("legacy"):
+        data.append((f"credentials[{idx}].markedForDeletion", "true"))
+        legacy += 1
+if legacy < 1:
+    sys.exit(1)
+Path(sys.argv[2]).write_text(urllib.parse.urlencode(data))
+action = "credentialsSettings/update" if 'credentialsSettings/update' in html else "credentialsSettings.view"
+Path(sys.argv[2] + ".action").write_text(action)
+PY
+	[[ -s "${post}" ]] || {
+		rm -f "${jar}" "${html}" "${post}" "${post}.action"
+		return 1
+	}
+	curl -sS -o /dev/null -c "${jar}" -b "${jar}" --max-time 15 -X POST \
+		-H "Content-Type: application/x-www-form-urlencoded" \
+		--data-binary "@${post}" \
+		"${base}/$(cat "${post}.action")" || true
+	rm -f "${jar}" "${html}" "${post}" "${post}.action"
+	! _ok "$(_rest ping.view admin admin 2>/dev/null || true)"
+}
 
 _secure() {
 	local default_port base resp scramble r
@@ -61,6 +153,14 @@ _secure() {
 	if ! _ok "${resp}"; then
 		if [[ "${username}" == "admin" ]]; then
 			resp="$(_rest changePassword.view admin admin --data-urlencode "username=admin" --data-urlencode "password=${user_password}")"
+			_ok "${resp}" || {
+				printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.airsonic.create_update_failed" "${app_name}" "${username}" "${resp}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+				return 1
+			}
+			_drop_factory_admin_credential "${base}" "${user_password}" || {
+				printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.airsonic.remove_factory_cred_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+				return 1
+			}
 		else
 			resp="$(_rest createUser.view admin admin --data-urlencode "username=${username}" \
 				--data-urlencode "password=${user_password}" --data-urlencode "email=${username}@localhost" "${roles[@]}" || true)"
@@ -86,6 +186,10 @@ _secure() {
 				printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.airsonic.scramble_admin_failed" "${app_name}" "${resp}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
 				return 1
 			}
+			_drop_factory_admin_credential "${base}" "${scramble}" || {
+				printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.airsonic.remove_factory_cred_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+				return 1
+			}
 		else
 			resp="$(_rest updateUser.view "${username}" "${user_password}" --data-urlencode "username=${username}" \
 				--data-urlencode "password=${user_password}" --data-urlencode "email=${username}@localhost" "${roles[@]}")"
@@ -107,7 +211,7 @@ _secure() {
 	}
 	local detected_ver
 	detected_ver="$(sed -n 's/.*"serverVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"${resp}" | head -1)"
-	app::version::set "${detected_ver:-unknown}"
+	[[ -n "${detected_ver}" ]] && app::version::set "${detected_ver}"
 	zenfw::vault::save "${username}.${app_name}" "${user_password}" application
 	if [[ "${username}" != "admin" ]]; then
 		printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.airsonic.delete_factory_admin" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')"
@@ -118,6 +222,7 @@ _update() {
 	zenfw::service::manage stop "${service_unit}"
 	mkdir -p "${install_dir}"
 	app::release::fetch_file "$(app::cfg install.release.asset)" "${install_dir}/airsonic.war"
+	_write_version
 	zenfw::service::manage restart "${service_unit}"
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
