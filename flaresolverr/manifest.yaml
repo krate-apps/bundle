@@ -12,6 +12,7 @@ dependencies:
 install:
   layout:
     install_dir: /opt/%i/flaresolverr
+    data_dir: /home/%i/.config/flaresolverr
     backup_dir: /home/%i/.krate/backups/flaresolverr
     temp_dir: /home/%i/.tmp/flaresolverr
   executable:
@@ -62,16 +63,26 @@ files:
   service: /etc/systemd/system/flaresolverr@.service
   config:
     - /home/%i/.krate/applications/flaresolverr.env
+    - /home/%i/.config/flaresolverr/VERSION
   binary:
     - /opt/%i/flaresolverr/flaresolverr
     # KRATE wrapper: scrubs LD_LIBRARY_PATH/LD_PRELOAD before exec'ing /usr/bin/chromium.
     - /opt/%i/flaresolverr/_internal/chrome/chrome
 autogen:
   - default_port
+version:
+  probes:
+    - type: file
+      path: "{data_dir}/VERSION"
+    - type: http_json
+      url: "http://127.0.0.1:{default_port}/"
+      field: version
+      requires: active
 security:
   network: true
   filesystem:
     read_write:
+      - /home/%i/.config/flaresolverr
       - /home/%i/.tmp/flaresolverr
       - /home/%i/.config/chromium
       - /home/%i/.cache/chromium
