@@ -16,15 +16,30 @@ _add() {
 	_config
 }
 
+# Update may not receive a fresh autogen port; keep the instance PORT already in the env file.
+_listen_port() {
+	local port=""
+	port="${service_default_port//[^0-9]/}"
+	if [[ -z "${port}" || "${port}" == "0" ]]; then
+		port="$(zenfw::fs::env::get "${env_file}" "PORT" 2>/dev/null || true)"
+		port="${port//[^0-9]/}"
+	fi
+	[[ -n "${port}" && "${port}" != "0" ]] || return 1
+	printf '%s' "${port}"
+}
+
 _config() {
-	local default_port secret_key script_name
+	local default_port secret_key
 	mkdir -p "${data_dir}/logs" "${data_dir}/config" "${data_dir}/data" "${data_dir}/temp"
 	mkdir -p "$(dirname "${env_file}")"
 	[[ -f "${env_file}" ]] || : > "${env_file}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	rm -rf "${install_dir}/config"
 	ln -sfn "${data_dir}/config" "${install_dir}/config"
-	default_port="${service_default_port}"
+	default_port="$(_listen_port)" || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.probe_missing_listen_port_after_autogen" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	}
 	secret_key="${service_apikey}"
 	zenfw::fs::env::set "${env_file}" "REQUIRE_AUTH" "true"
 	zenfw::fs::env::set "${env_file}" "AUTH_USERNAME" "${username}"
@@ -32,6 +47,7 @@ _config() {
 	zenfw::fs::env::set "${env_file}" "SECRET_KEY" "${secret_key}"
 	zenfw::fs::env::set "${env_file}" "AUTH_BYPASS_LOCALHOST" "true"
 	zenfw::fs::env::set "${env_file}" "FLASK_DEBUG" "false"
+	zenfw::fs::env::set "${env_file}" "PORT" "${default_port}"
 	zenfw::fs::env::set "${env_file}" "GUNICORN_CMD_ARGS" "--bind 127.0.0.1:${default_port}"
 	zenfw::fs::env::set "${env_file}" "LOG_DIR" "${data_dir}/logs"
 	zenfw::fs::env::set "${env_file}" "LOG_PATH" "${data_dir}/logs/app.log"
@@ -39,9 +55,10 @@ _config() {
 	zenfw::fs::env::set "${env_file}" "CLEANUP_LOG_PATH" "${data_dir}/logs/cleanup.log"
 	zenfw::fs::env::set "${env_file}" "CONFIG_PATH" "${data_dir}/config/config.json"
 	zenfw::fs::env::set "${env_file}" "SETTINGS_DB_PATH" "${data_dir}/data/settings.db"
-	script_name="${url_base%/}"
-	[[ -n "${script_name}" ]] || script_name="/"
-	zenfw::fs::env::set "${env_file}" "SCRIPT_NAME" "${script_name}"
+	# Caddy strips the public prefix before Gunicorn. A process SCRIPT_NAME
+	# makes Gunicorn require that prefix on PATH and reject the stripped request.
+	# ProxyFix reads X-Forwarded-Prefix for Flask url_for() instead.
+	sed -i '/^SCRIPT_NAME=/d' "${env_file}"
 	_patch_frontend_subpath
 	zenfw::service::generate "${app_name}" false false
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
