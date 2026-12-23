@@ -9,4 +9,9 @@ links:
 tier: pro
 category: automation
 install_mode: local
+password_constraints:
+  min_length: 16
+  max_length: 128
+  require_upper: true
+  require_digit: true
 ui_options:
