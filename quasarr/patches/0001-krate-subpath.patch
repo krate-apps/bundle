@@ -1,117 +1,180 @@
---- a/quasarr/providers/html_templates.py	2026-06-06 20:54:59.000000000 +0200
-+++ b/quasarr/providers/html_templates.py	2026-06-07 03:33:20.278545580 +0200
-@@ -2,6 +2,8 @@
- # Quasarr
- # Project by https://github.com/rix1337
+--- a/quasarr/web/layout.py
++++ b/quasarr/web/layout.py
+@@ -1,6 +1,7 @@
+ """Document shell for setup and authenticated application pages."""
  
-+import json
+ import json
 +import os
- import time
+ import re
+ from html import escape
+ from urllib.parse import quote
+@@ -11,6 +12,87 @@
+ RELEASES_URL = "https://github.com/rix1337/Quasarr/releases/tag/"
+ SPONSORS_URL = "https://github.com/sponsors/rix1337"
  
- import quasarr.providers.html_images as images
-@@ -20,6 +22,8 @@
-         except Exception:
-             api_key = ""
- 
-+    krate_url_base = (os.environ.get("QUASARR_URL_BASE") or "").rstrip("/")
++def krate_url_base():
++    return (os.environ.get("QUASARR_URL_BASE") or "").rstrip("/")
 +
-     head = (
-         '''
-     <head>
-@@ -378,16 +382,37 @@
-         + repr(api_key)
-         + """;
- 
-+            window.QUASARR_URL_BASE = """
-+        + json.dumps(krate_url_base)
-+        + """;
 +
-+            function quasarrUrl(p) {
++def prefix_abs_urls(html, base):
++    if not base:
++        return html
++    for attr in ("href", "src", "action"):
++        html = html.replace(f'{attr}="/', f'{attr}="{base}/')
++        html = html.replace(f"{attr}='/", f"{attr}='{base}/")
++    return html
++
++
++def subpath_script(base):
++    payload = json.dumps(base)
++    return f"""<script>
++            window.QUASARR_URL_BASE = {payload};
++            function quasarrUrl(p) {{
 +                if (typeof p !== 'string' || p.charAt(0) !== '/') return p;
 +                const b = window.QUASARR_URL_BASE || '';
 +                if (!b || p.indexOf(b + '/') === 0 || p === b) return p;
 +                return b + p;
-+            }
-+
++            }}
++            function quasarrPath() {{
++                const b = window.QUASARR_URL_BASE || '';
++                const p = location.pathname || '/';
++                if (b && (p === b || p.indexOf(b + '/') === 0)) return p.slice(b.length) || '/';
++                return p;
++            }}
 +            window.quasarrUrl = quasarrUrl;
++            window.quasarrPath = quasarrPath;
++            (function() {{
++                const origFetch = window.fetch;
++                window.fetch = function(input, init) {{
++                    if (typeof input === 'string') input = quasarrUrl(input);
++                    else if (typeof URL !== 'undefined' && input instanceof URL && input.origin === location.origin) {{
++                        input = quasarrUrl(input.pathname) + input.search + input.hash;
++                    }} else if (typeof Request !== 'undefined' && input instanceof Request) {{
++                        try {{
++                            const u = new URL(input.url);
++                            if (u.origin === location.origin) {{
++                                const next = quasarrUrl(u.pathname) + u.search + u.hash;
++                                if (next !== u.pathname + u.search + u.hash) input = new Request(next, input);
++                            }}
++                        }} catch (e) {{}}
++                    }}
++                    return origFetch.call(this, input, init);
++                }};
++                const wrapNav = function(fn) {{
++                    return function(url) {{ return fn.call(this, quasarrUrl(url)); }};
++                }};
++                window.location.assign = wrapNav(window.location.assign.bind(window.location));
++                window.location.replace = wrapNav(window.location.replace.bind(window.location));
++                const origSet = Element.prototype.setAttribute;
++                Element.prototype.setAttribute = function(name, value) {{
++                    if ((name === 'href' || name === 'src' || name === 'action') && typeof value === 'string') {{
++                        value = quasarrUrl(value);
++                    }}
++                    return origSet.call(this, name, value);
++                }};
++                const wrapProp = function(proto, prop) {{
++                    const desc = Object.getOwnPropertyDescriptor(proto, prop);
++                    if (!desc || !desc.set) return;
++                    Object.defineProperty(proto, prop, {{
++                        configurable: true,
++                        enumerable: desc.enumerable,
++                        get: desc.get,
++                        set: function(v) {{ desc.set.call(this, typeof v === 'string' ? quasarrUrl(v) : v); }}
++                    }});
++                }};
++                wrapProp(HTMLFormElement.prototype, 'action');
++                wrapProp(HTMLAnchorElement.prototype, 'href');
++                wrapProp(HTMLImageElement.prototype, 'src');
++                wrapProp(HTMLScriptElement.prototype, 'src');
++                wrapProp(HTMLLinkElement.prototype, 'href');
++            }})();
++        </script>
++"""
 +
 +
-             document.addEventListener('DOMContentLoaded', function() {
-                 const h1 = document.querySelector('h1');
-                 if (h1) {
-                     h1.onclick = function() {
--                        window.location.href = '/';
-+                        window.location.href = quasarrUrl('/');
-                     };
-                 }
++
  
-+                document.querySelectorAll('form[action^="/"]').forEach(function(form) {
-+                    const action = form.getAttribute('action');
-+                    if (action && action.charAt(0) === '/') {
-+                        form.action = quasarrUrl(action);
-+                    }
-+                });
-+
-                 if (window.QUASARR_API_KEY) {
--                    document.querySelectorAll('form[action^="/api"]').forEach(function(form) {
-+                    document.querySelectorAll('form[action*="/api"]').forEach(function(form) {
-                         if (form.querySelector('input[name="apikey"]')) {
-                             return;
-                         }
-@@ -410,7 +435,7 @@
-                 }
- 
-                 requestOptions.headers = headers;
--                return fetch(path, requestOptions);
-+                return fetch(quasarrUrl(path), requestOptions);
-             }
-         </script>
+ def json_for_script(value):
+     """JSON that cannot close or break out of the script element holding it."""
+@@ -36,9 +118,13 @@
+ def render_layout(
+     inner_content, footer_content, *, api_key, token, path, version, helper_active
+ ):
+-    head = f"""
++    head = (
++        f"""
+     <head>
+         <meta charset="utf-8">
++        """
++        + subpath_script(krate_url_base())
++        + f"""
+         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+         <title>Quasarr</title>
+         <link rel="icon" href="{images.favicon}" type="image/webp">
+@@ -49,6 +135,7 @@
+         <script src="/static/browser.js"></script>
+         <script defer src="/static/setup.js"></script>
      </head>"""
-@@ -512,7 +537,7 @@
++    )
  
- def render_form(header, form="", script="", footer_content=""):
-     content = f'''
--    <h1 onclick="window.location.href='/'"><img src="{images.logo}" type="image/webp" alt="Quasarr logo" class="logo"/>Quasarr</h1>
-+    <h1 onclick="window.location.href=quasarrUrl('/')"><img src="{images.logo}" type="image/webp" alt="Quasarr logo" class="logo"/>Quasarr</h1>
-     <h2>{header}</h2>
-     {form}
-     {script}
-@@ -536,12 +561,12 @@
-                     btn.innerText = 'Continue';
-                     btn.disabled = false;
-                     btn.className = 'btn-primary';
--                    btn.onclick = () => window.location.href = '/';
-+                    btn.onclick = () => window.location.href = quasarrUrl('/');
-                 }}
-             }}, 1000);
-         </script>
+     helper_status = (
+         "Automatic CAPTCHA solving active"
+@@ -78,4 +165,5 @@
+         </footer>
+     </body>
      """
--    content = f'''<h1 onclick="window.location.href='/'"><img src="{images.logo}" type="image/webp" alt="Quasarr logo" class="logo"/>Quasarr</h1>
-+    content = f'''<h1 onclick="window.location.href=quasarrUrl('/')"><img src="{images.logo}" type="image/webp" alt="Quasarr logo" class="logo"/>Quasarr</h1>
-     <h2>{message}</h2>
-     {optional_text}
-     {button_html}
-@@ -552,9 +577,9 @@
+-    return versioned_static(f'<!doctype html><html lang="en">{body}</html>', version)
++    html = versioned_static(f'<!doctype html><html lang="en">{body}</html>', version)
++    return prefix_abs_urls(html, krate_url_base())
+--- a/quasarr/web/login.py
++++ b/quasarr/web/login.py
+@@ -2,7 +2,7 @@
  
- def render_success_no_wait(message, optional_text=""):
-     button_html = render_button(
--        "Continue", "primary", {"onclick": "window.location.href='/'"}
-+        "Continue", "primary", {"onclick": "window.location.href=quasarrUrl('/')"}
-     )
--    content = f'''<h1 onclick="window.location.href='/'"><img src="{images.logo}" type="image/webp" alt="Quasarr logo" class="logo"/>Quasarr</h1>
-+    content = f'''<h1 onclick="window.location.href=quasarrUrl('/')"><img src="{images.logo}" type="image/webp" alt="Quasarr logo" class="logo"/>Quasarr</h1>
-     <h2>{message}</h2>
-     {optional_text}
-     {button_html}
-@@ -564,9 +589,9 @@
+ import quasarr.providers.html_images as images
+ from quasarr.web import HEAD, header
+-from quasarr.web.layout import versioned_static
++from quasarr.web.layout import krate_url_base, prefix_abs_urls, subpath_script, versioned_static
  
- def render_fail(message):
-     button_html = render_button(
--        "Back", "secondary", {"onclick": "window.location.href='/'"}
-+        "Back", "secondary", {"onclick": "window.location.href=quasarrUrl('/')"}
+ 
+ def render_login(next_url, error, version, *, generated_password=False):
+@@ -13,9 +13,11 @@
+         if generated_password
+         else ""
      )
--    return render_centered_html(f"""<h1 onclick="window.location.href='/'"><img src="{images.logo}" type="image/webp" alt="Quasarr logo" class="logo"/>Quasarr</h1>
-+    return render_centered_html(f"""<h1 onclick="window.location.href=quasarrUrl('/')"><img src="{images.logo}" type="image/webp" alt="Quasarr logo" class="logo"/>Quasarr</h1>
-         <h2>{message}</h2>
-         {button_html}
-     """)
+-    page = f'''<!doctype html><html lang="en">
++    page = '<!doctype html><html lang="en">'
++    page += '''
+     <head>
+         <meta charset="utf-8">
++        ''' + subpath_script(krate_url_base()) + f'''
+         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+         <title>Quasarr - Login</title>
+         <link rel="icon" href="{images.favicon}" type="image/webp">
+@@ -43,4 +45,5 @@
+         <footer>Quasarr v{escape(version)}</footer>
+     </body>
+     </html>'''
+-    return versioned_static(page, version)
++    html = versioned_static(page, version)
++    return prefix_abs_urls(html, krate_url_base())
+--- a/quasarr/web/static/browser.js
++++ b/quasarr/web/static/browser.js
+@@ -31,7 +31,7 @@
+ 
+ document.addEventListener('DOMContentLoaded', function() {
+     if (browserKey) {
+-        document.querySelectorAll('form[action^="/api"]').forEach(function(form) {
++        document.querySelectorAll('form[action*="/api"]').forEach(function(form) {
+             if (form.querySelector('input[name="apikey"]')) {
+                 return;
+             }
+@@ -46,6 +46,9 @@
+ });
+ 
+ function quasarrApiFetch(path, options) {
++    if (typeof path === 'string' && typeof window.quasarrUrl === 'function') {
++        path = window.quasarrUrl(path);
++    }
+     const url = new URL(path, location.href);
+     if (url.origin !== location.origin) throw new TypeError('Expected a local Quasarr endpoint');
+     const requestOptions = {...options, mode: 'same-origin'};

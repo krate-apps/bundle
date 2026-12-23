@@ -62,8 +62,11 @@ security:
     read_write:
       - /home/%i/.config/quasarr
       - /home/%i/.tmp/quasarr
+      - /home/%i/.cache/uv
+      - /home/%i/.local/share/uv
       - /home/%i/.krate/backups/quasarr
       - /home/%i/.krate/applications
       - /opt/%i/quasarr/.venv
+      - /opt/%i/quasarr/.uv-bin
     read_only:
       - /opt/%i/quasarr
