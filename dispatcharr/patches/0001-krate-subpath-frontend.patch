@@ -1,5 +1,5 @@
---- a/frontend/index.html	2026-06-05 20:38:49.000000000 +0200
-+++ b/frontend/index.html	2026-06-06 13:50:24.681994191 +0200
+--- a/frontend/index.html
++++ b/frontend/index.html
 @@ -2,26 +2,26 @@
  <html lang="en">
    <head>
@@ -32,9 +32,9 @@
  
      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
      <title>Dispatcharr</title>
---- a/frontend/vite.config.js	2026-06-05 20:38:49.000000000 +0200
-+++ b/frontend/vite.config.js	2026-06-06 13:50:24.682994216 +0200
-@@ -1,9 +1,11 @@
+--- a/frontend/vite.config.js
++++ b/frontend/vite.config.js
+@@ -1,17 +1,17 @@
 -import { defineConfig } from 'vite';
 +import { defineConfig, loadEnv } from 'vite';
  import react from '@vitejs/plugin-react-swc';
@@ -49,24 +49,33 @@
    plugins: [react()],
  
    // publicDir: '/data',
-@@ -32,4 +34,5 @@
+ 
+   build: {
+-    // Maps aren't referenced via sourceMappingURL, but ErrorBoundary fetches
+-    // them on demand to decode a caught error's stack (src/utils/symbolicate.js).
+-    sourcemap: 'hidden',
++    sourcemap: false,
+   },
+ 
+   server: {
+@@ -38,4 +38,5 @@
      setupFiles: ['./src/test/setupTests.js'],
      globals: true,
    },
 +};
  });
---- a/frontend/src/api.js	2026-06-05 20:38:49.000000000 +0200
-+++ b/frontend/src/api.js	2026-06-06 13:50:24.683994241 +0200
-@@ -19,7 +19,7 @@
+--- a/frontend/src/api.js
++++ b/frontend/src/api.js
+@@ -20,7 +20,7 @@
  // If needed, you can set a base host or keep it empty if relative requests
  const host = import.meta.env.DEV
    ? `http://${window.location.hostname}:5656`
 -  : '';
 +  : (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
  
- const errorNotification = (message, error) => {
-   let errorMessage = '';
-@@ -201,7 +201,7 @@
+ const errorNotification = (message, error, { rethrow = true } = {}) => {
+   const errorMessage = formatApiError(error);
+@@ -245,7 +245,7 @@
        if (error.status === 401 || error.message?.includes('does not exist')) {
          localStorage.removeItem('token');
          localStorage.removeItem('refreshToken');
@@ -75,9 +84,9 @@
        }
        throw error;
      }
---- a/frontend/src/App.jsx	2026-06-05 20:38:49.000000000 +0200
-+++ b/frontend/src/App.jsx	2026-06-06 13:50:24.683994241 +0200
-@@ -86,7 +86,7 @@
+--- a/frontend/src/App.jsx
++++ b/frontend/src/App.jsx
+@@ -98,7 +98,7 @@
            localStorage.removeItem('accessToken');
            localStorage.removeItem('refreshToken');
            localStorage.removeItem('tokenExpiration');
@@ -86,7 +95,7 @@
          }
        }
      }
-@@ -125,7 +125,7 @@
+@@ -137,7 +137,7 @@
      >
        <ErrorBoundary name="application">
          <WebsocketProvider>
@@ -95,24 +104,26 @@
              <AppShell
                header={{
                  height: 0,
---- a/frontend/src/WebSocket.jsx	2026-06-05 20:38:49.000000000 +0200
-+++ b/frontend/src/WebSocket.jsx	2026-06-06 13:50:24.684994266 +0200
-@@ -82,9 +82,10 @@
-     } else {
-       // In production mode, use the same port as the main application
-       // This allows nginx to handle the WebSocket forwarding
-+      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-       return appPort
--        ? `${protocol}//${host}:${appPort}/ws/?token=${accessToken}`
--        : `${protocol}//${host}/ws/?token=${accessToken}`;
-+        ? `${protocol}//${host}:${appPort}${base}/ws/?token=${accessToken}`
-+        : `${protocol}//${host}${base}/ws/?token=${accessToken}`;
+--- a/frontend/src/WebSocket.jsx
++++ b/frontend/src/WebSocket.jsx
+@@ -86,8 +86,9 @@
      }
-   }, [env_mode, accessToken]);
+-    // In production mode, use the same port as the main application so nginx
+-    // can forward the WebSocket upgrade.
++    // In production mode, use the same port as the main application so Caddy
++    // can forward the WebSocket upgrade.
++    const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+     return appPort
+-      ? `${protocol}//${host}:${appPort}/ws/?token=${token}`
+-      : `${protocol}//${host}/ws/?token=${token}`;
++      ? `${protocol}//${host}:${appPort}${base}/ws/?token=${token}`
++      : `${protocol}//${host}${base}/ws/?token=${token}`;
+   }, []);
  
---- a/frontend/src/store/auth.jsx	2026-06-05 20:38:49.000000000 +0200
-+++ b/frontend/src/store/auth.jsx	2026-06-06 13:50:24.684994266 +0200
-@@ -249,12 +249,15 @@
+   const scheduleReconnect = useCallback(() => {
+--- a/frontend/src/store/auth.jsx
++++ b/frontend/src/store/auth.jsx
+@@ -266,12 +266,15 @@
        set({ proxyAuthOptOut: true });
      }
  
