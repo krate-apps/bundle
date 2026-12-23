@@ -3,7 +3,7 @@ name: JDownloader
 description: "JDownloader 2 download manager with a self-hosted web interface."
 links:
   homepage: https://jdownloader.org/
-  documentation: https://github.com/krate-apps/jdweb/wiki
+  documentation: https://github.com/krate-apps/jdweb2/wiki
   source: https://svn.jdownloader.org/projects/jdownloader
   krate_docs: https://runkrate.com/docs/software/community/jdownloader
 tier: pro

@@ -32,7 +32,7 @@ trap cleanup EXIT
 jd_pid=$!
 
 if [[ "${JDWEB_ENABLED}" == "1" || "${JDWEB_ENABLED}" == "true" || "${JDWEB_ENABLED}" == "on" ]]; then
-	: "${JDWEB_PORT:?}"
+	: "${JDWEB2_PORT:?}"
 	[[ -x "${node_bin}" ]] || {
 		printf 'jdownloader-run: missing node at %s\n' "${node_bin}" >&2
 		exit 1

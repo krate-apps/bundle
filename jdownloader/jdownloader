@@ -3,11 +3,11 @@
 [[ -n "${KRATE_HANDLER_CONTEXT_FILE:-}" && -f "${KRATE_HANDLER_CONTEXT_FILE}" ]] && . "${KRATE_HANDLER_CONTEXT_FILE}"
 # @file applications/community/jdownloader/jdownloader
 # @project KRATE
-# @description JDownloader 2 — headless daemon with krate-apps/jdweb as the local UI.
+# @description JDownloader 2 — headless daemon with krate-apps/jdweb2 as the local UI.
 set -euo pipefail
 
 readonly _NODE_VERSION="22.19.0"
-readonly _WEB_REPO="krate-apps/jdweb"
+readonly _WEB_REPO="krate-apps/jdweb2"
 
 _add() {
 	zenfw::dependency::apt::install_inline "openjdk-21-jre-headless" || true
@@ -39,8 +39,8 @@ _config() {
 	: "${default_port:?}" "${api_port:?}"
 
 	# Preserve secrets across service::generate (rewrites the env file from the manifest).
-	session_secret="$(zenfw::fs::env::get "${env_file}" "JDWEB_SESSION_SECRET" 2>/dev/null || true)"
-	data_key="$(zenfw::fs::env::get "${env_file}" "JDWEB_DATA_KEY" 2>/dev/null || true)"
+	session_secret="$(zenfw::fs::env::get "${env_file}" "JDWEB2_SESSION_SECRET" 2>/dev/null || true)"
+	data_key="$(zenfw::fs::env::get "${env_file}" "JDWEB2_DATA_KEY" 2>/dev/null || true)"
 	[[ -n "${session_secret}" ]] || session_secret="$(openssl rand -hex 32)"
 	[[ -n "${data_key}" ]] || data_key="$(openssl rand -hex 32)"
 
@@ -56,21 +56,21 @@ _config() {
 
 	zenfw::service::generate "${app_name}" false false
 	[[ -f "${env_file}" ]] || : >"${env_file}"
-	zenfw::fs::env::set "${env_file}" "JDWEB_HOST" "127.0.0.1"
-	zenfw::fs::env::set "${env_file}" "JDWEB_PORT" "${default_port}"
-	zenfw::fs::env::set "${env_file}" "JDWEB_BASE_PATH" "${url_base%/}"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_HOST" "127.0.0.1"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_PORT" "${default_port}"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_BASE_PATH" "${url_base%/}"
 	zenfw::fs::env::set "${env_file}" "JD_API_PORT" "${api_port}"
 	zenfw::fs::env::set "${env_file}" "JD_API_URL" "http://127.0.0.1:${api_port}"
-	zenfw::fs::env::set "${env_file}" "JDWEB_DB_PATH" "${data_dir}/jdweb.sqlite"
-	zenfw::fs::env::set "${env_file}" "JDWEB_STAGING_DIR" "${media_root}/staging"
-	zenfw::fs::env::set "${env_file}" "JDWEB_MOVIES_DIR" "${media_root}/library/movies"
-	zenfw::fs::env::set "${env_file}" "JDWEB_SHOWS_DIR" "${media_root}/library/shows"
-	zenfw::fs::env::set "${env_file}" "JDWEB_OTHER_DIR" "${media_root}/library/other"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_DB_PATH" "${data_dir}/jdweb.sqlite"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_STAGING_DIR" "${media_root}/staging"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_MOVIES_DIR" "${media_root}/library/movies"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_SHOWS_DIR" "${media_root}/library/shows"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_OTHER_DIR" "${media_root}/library/other"
 	zenfw::fs::env::set "${env_file}" "XDG_DOWNLOAD_DIR" "${media_root}/staging/downloads"
-	zenfw::fs::env::set "${env_file}" "JDWEB_SESSION_SECRET" "${session_secret}"
-	zenfw::fs::env::set "${env_file}" "JDWEB_DATA_KEY" "${data_key}"
-	zenfw::fs::env::set "${env_file}" "JDWEB_USER" "${username}"
-	zenfw::fs::env::set "${env_file}" "JDWEB_PASSWORD" "${user_password}"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_SESSION_SECRET" "${session_secret}"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_DATA_KEY" "${data_key}"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_USER" "${username}"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_PASSWORD" "${user_password}"
 	zenfw::fs::env::set "${env_file}" "NODE_ENV" "production"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 

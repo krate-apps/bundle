@@ -1,4 +1,4 @@
-# jdweb serves UI+API under JDWEB_BASE_PATH — proxy the prefix without stripping it.
+# jdweb2 serves UI+API under JDWEB2_BASE_PATH — proxy the prefix without stripping it.
 @app_route_{{ROUTE_TAG}}_slash {
 	path {{BASE}}
 }

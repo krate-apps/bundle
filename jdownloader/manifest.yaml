@@ -41,17 +41,17 @@ systemd:
         NODE_ENV: production
         PNPM_HOME: /home/%i/.local/share/pnpm
         PATH: /home/%i/.local/share/pnpm/bin:/home/%i/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin
-        JDWEB_HOST: "127.0.0.1"
-        JDWEB_PORT: "{default_port}"
+        JDWEB2_HOST: "127.0.0.1"
+        JDWEB2_PORT: "{default_port}"
         JDWEB_ENABLED: "1"
         JD_API_PORT: "{ssl_port}"
         JD_API_URL: "http://127.0.0.1:{ssl_port}"
         XDG_DOWNLOAD_DIR: /home/%i/medias/jdownloader/staging/downloads
-        JDWEB_DB_PATH: /home/%i/.config/jdownloader/jdweb.sqlite
-        JDWEB_STAGING_DIR: /home/%i/medias/jdownloader/staging
-        JDWEB_MOVIES_DIR: /home/%i/medias/jdownloader/library/movies
-        JDWEB_SHOWS_DIR: /home/%i/medias/jdownloader/library/shows
-        JDWEB_OTHER_DIR: /home/%i/medias/jdownloader/library/other
+        JDWEB2_DB_PATH: /home/%i/.config/jdownloader/jdweb.sqlite
+        JDWEB2_STAGING_DIR: /home/%i/medias/jdownloader/staging
+        JDWEB2_MOVIES_DIR: /home/%i/medias/jdownloader/library/movies
+        JDWEB2_SHOWS_DIR: /home/%i/medias/jdownloader/library/shows
+        JDWEB2_OTHER_DIR: /home/%i/medias/jdownloader/library/other
   exec:
     pre:
       - /bin/mkdir
