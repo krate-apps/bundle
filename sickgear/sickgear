@@ -15,43 +15,72 @@ _add() {
 	_config
 }
 
+_http_root() {
+	local http_root="${url_base}"
+	[[ "${http_root}" == */ ]] || http_root="${http_root}/"
+	[[ "${http_root}" == /* ]] || http_root="/${http_root}"
+	[[ "${http_root}" == "/" ]] && http_root=""
+	printf '%s\n' "${http_root}"
+}
+
+_patch_config() {
+	local default_port="${1:?}" config_file http_root pair key val
+	config_file="${data_dir}/config.ini"
+	http_root="$(_http_root)"
+	[[ -f "${config_file}" ]] || return 1
+	grep -q '^\[General\]' "${config_file}" || printf '\n[General]\n' >>"${config_file}"
+	for pair in "web_port=${default_port}" "web_host=127.0.0.1" "web_root=${http_root}" "launch_browser=0"; do
+		key="${pair%%=*}"
+		val="${pair#*=}"
+		if grep -qE "^[[:space:]]*${key}[[:space:]]*=" "${config_file}"; then
+			sed -i -E "s|^[[:space:]]*${key}[[:space:]]*=.*|  ${key} = ${val}|" "${config_file}"
+		else
+			sed -i "/^\[General\]/a \\  ${key} = ${val}" "${config_file}"
+		fi
+	done
+	zenfw::permission::private::set "${config_file}" "${username}" "${username}"
+}
+
+_wait_config() {
+	local config_file="${data_dir}/config.ini" i
+	for i in $(seq 1 90); do
+		if [[ -f "${config_file}" ]] && grep -qE '^[[:space:]]*config_version[[:space:]]*=' "${config_file}"; then
+			return 0
+		fi
+		sleep 1
+	done
+	return 1
+}
+
+_wait_ui() {
+	local default_port="${1:?}" http_root url
+	http_root="$(_http_root)"
+	url="http://127.0.0.1:${default_port}${http_root}"
+	[[ "${url}" == */ ]] || url="${url}/"
+	# Caddy keeps the /{user}/sickgear prefix, so the UI must answer on that path.
+	zenfw::request::wait::ping "${url}" 90 1000 false || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.sickgear.web_ui_did_not_become_ready" "${app_name}")"
+}
+
 _config() {
-	local default_port config_file http_root
+	local default_port
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	default_port="${service_default_port//[^0-9]/}"
 	: "${default_port:?}"
-	config_file="${data_dir}/config.ini"
-	http_root="${url_base}"
-	[[ "${http_root}" == */ ]] || http_root="${http_root}/"
-	[[ "${http_root}" == /* ]] || http_root="/${http_root}"
-	[[ "${http_root}" == "/" ]] && http_root=""
-	if [[ ! -f "${config_file}" ]]; then
-		cat >"${config_file}" <<EOF
-[General]
-web_port = ${default_port}
-web_host = 127.0.0.1
-web_root = ${http_root}
-launch_browser = 0
-EOF
-	else
-		grep -q '^\[General\]' "${config_file}" || printf '\n[General]\n' >>"${config_file}"
-		for pair in "web_port=${default_port}" "web_host=127.0.0.1" "web_root=${http_root}" "launch_browser=0"; do
-			key="${pair%%=*}"
-			val="${pair#*=}"
-			if grep -qE "^[[:space:]]*${key}[[:space:]]*=" "${config_file}"; then
-				sed -i -E "s|^[[:space:]]*${key}[[:space:]]*=.*|${key} = ${val}|" "${config_file}"
-			else
-				sed -i "/^\[General\]/a ${key} = ${val}" "${config_file}"
-			fi
-		done
-	fi
+	# Let SickGear write a complete config.ini; a four-key stub is rejected as invalid.
 	zenfw::fs::env::set "${env_file}" "PORT" "${default_port}"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
+	_wait_config || zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.sickgear.web_ui_did_not_become_ready" "${app_name}")"
+	# Stop first: SickGear rewrites config.ini on SIGINT and would undo a live patch.
+	zenfw::service::manage stop "${service_unit}"
+	_patch_config "${default_port}"
+	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
+	_wait_ui "${default_port}"
 }
 
 _update() {
