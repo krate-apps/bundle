@@ -10,6 +10,7 @@ _add() {
 	zenfw::dependency::apt::install_inline "git curl ca-certificates wget build-essential mkvtoolnix ffmpeg" || true
 	_ensure_dotnet_sdk "10.0"
 	_provision
+	_ensure_ffmpeg
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
@@ -26,17 +27,22 @@ _config() {
 	zenfw::fs::env::set "${env_file}" "ConnectionStrings__DefaultConnection" \
 		"Data Source=/home/${username}/.config/muxarr/muxarr.db"
 	zenfw::fs::env::set "${env_file}" "DOTNET_BUNDLE_EXTRACT_BASE_DIR" "/home/${username}/.tmp/${app_name}"
+	zenfw::fs::env::set "${env_file}" "PATH" \
+		"${install_dir}/ffmpeg:/usr/share/dotnet:/usr/local/bin:/usr/bin:/bin"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	[[ -e "${install_dir}/Muxarr.Web" ]] && zenfw::permission::exec_exec::set "${install_dir}/Muxarr.Web" "${username}" "${username}"
+	_chmod_ffmpeg
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
+	_wait_ui "${default_port}"
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
 	_ensure_dotnet_sdk "10.0"
 	_provision
+	_ensure_ffmpeg
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
@@ -68,6 +74,7 @@ _provision() {
 	zenfw::permission::read_exec::set "${src}" "${username}" "${username}"
 	export DOTNET_ROOT="${DOTNET_ROOT:-/usr/share/dotnet}"
 	export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
+	_share_dotnet_sdk
 	[[ -x "${DOTNET_ROOT}/dotnet" ]] || zenfw::verify::command dotnet || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.dotnet_missing" "${app_name}")"
 	zenfw::status::info "dotnet publish Muxarr.Web"
@@ -98,6 +105,47 @@ EOF
 	rm -rf "${src}" "${publish_dir}"
 }
 
+# Distro ffmpeg is usually older than 8.1; Muxarr needs that for MP4 titles.
+_ffmpeg_dir() {
+	printf '%s' "${install_dir}/ffmpeg"
+}
+
+_ffmpeg_ready() {
+	local bin major minor line
+	bin="$(_ffmpeg_dir)/ffmpeg"
+	[[ -x "${bin}" && -x "$(_ffmpeg_dir)/ffprobe" ]] || return 1
+	line="$("${bin}" -version 2>/dev/null | head -n1 || true)"
+	if [[ "${line}" =~ ffmpeg\ version\ n?([0-9]+)\.([0-9]+) ]]; then
+		major="${BASH_REMATCH[1]}"
+		minor="${BASH_REMATCH[2]}"
+		[[ "${major}" -gt 8 || ( "${major}" -eq 8 && "${minor}" -ge 1 ) ]] && return 0
+	fi
+	return 1
+}
+
+_ensure_ffmpeg() {
+	local dir
+	dir="$(_ffmpeg_dir)"
+	_ffmpeg_ready && return 0
+	rm -rf "${dir}"
+	mkdir -p "${dir}"
+	zenfw::git::release::get "${dir}" "jellyfin/jellyfin-ffmpeg" "false" "portable_linux64-gpl.tar.xz" || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.ffmpeg_portable_install_failed" "${app_name}")"
+	_chmod_ffmpeg
+	_ffmpeg_ready || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.ffmpeg_8_1_or_newer_is_required" "${app_name}")"
+}
+
+_chmod_ffmpeg() {
+	local dir file
+	dir="$(_ffmpeg_dir)"
+	for file in "${dir}/ffmpeg" "${dir}/ffprobe"; do
+		[[ -f "${file}" ]] || \
+			zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.ffmpeg_portable_install_failed" "${app_name}")"
+		zenfw::permission::exec_exec::set "${file}" "${username}" "${username}"
+	done
+}
+
 _patch_base_path() {
 	local src="$1" base program web_root unpatched
 	base="${url_base%/}"
@@ -123,12 +171,16 @@ _patch_base_path() {
 	[[ -z "${unpatched}" ]]
 }
 
-# Ensure a .NET SDK matching channel (muxarr global.json → 10.x). Prefer apt, else official install script.
-_ensure_dotnet_sdk() {
-	local channel="${1:-10.0}" ver major want script deb arch
-	export DOTNET_ROOT="${DOTNET_ROOT:-/usr/share/dotnet}"
-	export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
-	want="${channel%%.*}"
+# Official install scripts write a root-only SDK tree; app users must execute it.
+_share_dotnet_sdk() {
+	local root="${DOTNET_ROOT:-/usr/share/dotnet}"
+	[[ -d "${root}" ]] || return 0
+	chmod -R a+rX "${root}"
+}
+
+_dotnet_sdk_ready() {
+	local want="${1:?}" ver major
+	_share_dotnet_sdk
 	if [[ -x "${DOTNET_ROOT}/dotnet" ]]; then
 		ver="$("${DOTNET_ROOT}/dotnet" --version 2>/dev/null || true)"
 		major="${ver%%.*}"
@@ -137,21 +189,29 @@ _ensure_dotnet_sdk() {
 	if zenfw::verify::command dotnet; then
 		ver="$(dotnet --version 2>/dev/null || true)"
 		major="${ver%%.*}"
-		if [[ -n "${major}" && "${major}" =~ ^[0-9]+$ && "${major}" -ge "${want}" ]]; then
-			return 0
-		fi
+		[[ -n "${major}" && "${major}" =~ ^[0-9]+$ && "${major}" -ge "${want}" ]] && return 0
 	fi
+	return 1
+}
+
+_wait_ui() {
+	local default_port="${1:?}" url
+	url="http://127.0.0.1:${default_port}${url_base%/}/health"
+	zenfw::request::wait::ping "${url}" 120 1000 false || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.web_ui_did_not_become_ready" "${app_name}")"
+}
+
+# Ensure a .NET SDK matching channel (muxarr global.json → 10.x). Prefer apt, else official install script.
+_ensure_dotnet_sdk() {
+	local channel="${1:-10.0}" want script deb
+	export DOTNET_ROOT="${DOTNET_ROOT:-/usr/share/dotnet}"
+	export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
+	want="${channel%%.*}"
+	_dotnet_sdk_ready "${want}" && return 0
 	zenfw::dependency::apt::install_inline "dotnet-sdk-${channel}" || \
 		zenfw::dependency::apt::install_inline "dotnet-sdk-8.0" || true
-	if zenfw::verify::command dotnet; then
-		ver="$(dotnet --version 2>/dev/null || true)"
-		major="${ver%%.*}"
-		if [[ -n "${major}" && "${major}" =~ ^[0-9]+$ && "${major}" -ge "${want}" ]]; then
-			return 0
-		fi
-	fi
+	_dotnet_sdk_ready "${want}" && return 0
 	# Microsoft package repo (Debian/Ubuntu) then retry apt.
-	arch="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 	deb="$(mktemp --suffix=.deb)"
 	if curl -fsSL "https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb" -o "${deb}" 2>/dev/null || \
 		curl -fsSL "https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb" -o "${deb}" 2>/dev/null; then
@@ -160,13 +220,7 @@ _ensure_dotnet_sdk() {
 		zenfw::dependency::apt::install_inline "dotnet-sdk-${channel}" || true
 	fi
 	rm -f "${deb}"
-	if zenfw::verify::command dotnet; then
-		ver="$(dotnet --version 2>/dev/null || true)"
-		major="${ver%%.*}"
-		if [[ -n "${major}" && "${major}" =~ ^[0-9]+$ && "${major}" -ge "${want}" ]]; then
-			return 0
-		fi
-	fi
+	_dotnet_sdk_ready "${want}" && return 0
 	script="$(mktemp --suffix=.sh)"
 	curl -fsSL https://dot.net/v1/dotnet-install.sh -o "${script}"
 	bash "${script}" --channel "${channel}" --install-dir "${DOTNET_ROOT}" || {
@@ -176,6 +230,6 @@ _ensure_dotnet_sdk() {
 	rm -f "${script}"
 	ln -sfn "${DOTNET_ROOT}/dotnet" /usr/local/bin/dotnet 2>/dev/null || true
 	export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
-	[[ -x "${DOTNET_ROOT}/dotnet" ]] || zenfw::verify::command dotnet || \
+	_dotnet_sdk_ready "${want}" || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.dotnet_still_missing_after_install_script" "${app_name}")"
 }

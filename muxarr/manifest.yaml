@@ -8,6 +8,10 @@ dependencies:
     common:
       packages: git curl ca-certificates wget build-essential mkvtoolnix ffmpeg
 install:
+  release:
+    branches:
+      main: release
+      beta: prerelease
   layout:
     backup_dir: /home/%i/.krate/backups/muxarr
     data_dir: /home/%i/.config/muxarr
@@ -30,7 +34,7 @@ systemd:
         TMPDIR: /home/%i/.tmp/muxarr
         HOME: /home/%i
         DOTNET_ROOT: /usr/share/dotnet
-        PATH: /usr/share/dotnet:/usr/local/bin:/usr/bin:/bin
+        PATH: /opt/%i/muxarr/ffmpeg:/usr/share/dotnet:/usr/local/bin:/usr/bin:/bin
         DOTNET_BUNDLE_EXTRACT_BASE_DIR: /home/%i/.tmp/muxarr
         ASPNETCORE_URLS: "http://127.0.0.1:{default_port}"
         ASPNETCORE_ENVIRONMENT: Production
@@ -54,6 +58,8 @@ files:
     - /etc/caddy/softwares/%i.muxarr.caddy
   binary:
     - /opt/%i/muxarr/Muxarr.Web
+    - /opt/%i/muxarr/ffmpeg/ffmpeg
+    - /opt/%i/muxarr/ffmpeg/ffprobe
 autogen:
   - default_port
 security:
