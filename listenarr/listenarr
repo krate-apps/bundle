@@ -12,39 +12,113 @@ _add() {
 }
 
 _config() {
-	local default_port
-	mkdir -p "${data_dir}/config" "$(dirname "${env_file}")"
+	local default_port settings_file
+	mkdir -p "${data_dir}/config/appsettings" "${data_dir}/config/database" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	default_port="${service_default_port//[^0-9]/}"
 	: "${default_port:?}"
-	# Persist config under data_dir; binary expects ./config relative to WorkingDirectory.
-	if [[ -d "${install_dir}/config" && ! -L "${install_dir}/config" ]]; then
-		if [[ ! -e "${data_dir}/config/.seeded" ]]; then
-			for f in "${install_dir}/config"/*; do
-				[[ -e "${f}" ]] || continue
-				zenfw::fs::copy "${f}" "${data_dir}/config/$(basename "${f}")" || true
-			done
-			: >"${data_dir}/config/.seeded"
-		fi
-		rm -rf "${install_dir}/config"
+	# Content root stays the install dir so wwwroot is served. A config symlink
+	# pointing outside that root is rejected, so keep a real directory there and
+	# persist the same tree under data_dir for backups.
+	_materialize_config
+	settings_file="${install_dir}/config/appsettings/appsettings.json"
+	if [[ ! -f "${settings_file}" ]]; then
+		mkdir -p "$(dirname "${settings_file}")"
+		cat >"${settings_file}" <<'EOF'
+{
+  "Serilog": {
+    "MinimumLevel": {
+      "Default": "Information",
+      "Override": {
+        "Microsoft": "Warning",
+        "System": "Warning"
+      }
+    }
+  }
+}
+EOF
 	fi
-	ln -sfn "${data_dir}/config" "${install_dir}/config"
 	zenfw::fs::env::set "${env_file}" "ASPNETCORE_URLS" "http://127.0.0.1:${default_port}"
 	zenfw::fs::env::set "${env_file}" "ASPNETCORE_ENVIRONMENT" "Production"
 	zenfw::fs::env::set "${env_file}" "DOTNET_BUNDLE_EXTRACT_BASE_DIR" "/home/${username}/.tmp/${app_name}"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	zenfw::permission::exec_exec::set "${install_dir}/Listenarr.Api" "${username}" "${username}"
+	zenfw::permission::private::set "${settings_file}" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
-	# Env + config symlink must exist before generate/start (StartLimitBurst otherwise).
+	# Env + config must exist before generate/start (StartLimitBurst otherwise).
 	zenfw::service::generate "${app_name}" false false
 	zenfw::service::manage restart "${service_unit}"
+	zenfw::request::wait::ping "http://127.0.0.1:${default_port}/" 60 1000 true || true
+	_wait_runtime_db
+	_persist_runtime_config
+	zenfw::permission::private::set "${settings_file}" "${username}" "${username}"
+	[[ -f "${data_dir}/config/appsettings/appsettings.json" ]] && \
+		zenfw::permission::private::set "${data_dir}/config/appsettings/appsettings.json" "${username}" "${username}"
+	[[ -f "${data_dir}/config/database/listenarr.db" ]] && \
+		zenfw::permission::private::set "${data_dir}/config/database/listenarr.db" "${username}" "${username}"
+	[[ -f "${install_dir}/config/database/listenarr.db" ]] && \
+		zenfw::permission::private::set "${install_dir}/config/database/listenarr.db" "${username}" "${username}"
+}
+
+_wait_runtime_db() {
+	local db="${install_dir}/config/database/listenarr.db" i size
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+		if [[ -f "${db}" ]]; then
+			size="$(stat -c '%s' "${db}" 2>/dev/null || echo 0)"
+			[[ "${size}" -gt 4096 ]] && return 0
+		fi
+		sleep 1
+	done
+	return 0
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
+	_persist_runtime_config
 	_fetch_binary
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
+}
+
+_copy_config_tree() {
+	local src="${1:?}" dest="${2:?}" f
+	mkdir -p "${dest}"
+	for f in "${src}"/* "${src}"/.[!.]*; do
+		[[ -e "${f}" ]] || continue
+		zenfw::fs::copy "${f}" "${dest}/$(basename "${f}")" || true
+	done
+}
+
+_runtime_config_dir() {
+	if [[ -L "${install_dir}/config" ]]; then
+		readlink -f "${install_dir}/config" 2>/dev/null || true
+	elif [[ -d "${install_dir}/config" ]]; then
+		printf '%s\n' "${install_dir}/config"
+	fi
+}
+
+_persist_runtime_config() {
+	local src
+	src="$(_runtime_config_dir)"
+	[[ -n "${src}" && -d "${src}" ]] || return 0
+	mkdir -p "${data_dir}/config"
+	_copy_config_tree "${src}" "${data_dir}/config"
+	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
+}
+
+_materialize_config() {
+	mkdir -p "${data_dir}/config" "${install_dir}"
+	if [[ -L "${install_dir}/config" ]]; then
+		_persist_runtime_config
+		rm -f "${install_dir}/config"
+	elif [[ -d "${install_dir}/config" && ! -e "${data_dir}/config/.seeded" ]]; then
+		_copy_config_tree "${install_dir}/config" "${data_dir}/config"
+		: >"${data_dir}/config/.seeded"
+	fi
+	rm -rf "${install_dir}/config"
+	mkdir -p "${install_dir}/config"
+	_copy_config_tree "${data_dir}/config" "${install_dir}/config"
 }
 
 _fetch_binary() {
@@ -63,7 +137,6 @@ _fetch_binary() {
 		return 1
 	}
 	mkdir -p "${install_dir}"
-	# Preserve config symlink under install_dir across updates.
 	find "${install_dir}" -mindepth 1 -maxdepth 1 ! -name config -exec rm -rf {} + 2>/dev/null || true
 	for f in "${src}"/* "${src}"/.[!.]*; do
 		[[ -e "${f}" ]] || continue
@@ -74,4 +147,3 @@ _fetch_binary() {
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	rm -rf "${tmpdir}"
 }
-
