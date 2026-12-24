@@ -48,10 +48,16 @@ _config() {
 
 _perm_runtime() {
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	[[ -e "${install_dir}/subsonic.sh" ]] && zenfw::permission::exec_exec::set "${install_dir}/subsonic.sh" "${username}" "${username}"
-	[[ -d "${install_dir}/jre/bin" ]] && zenfw::permission::exec_exec::set "${install_dir}/jre/bin" "${username}" "${username}"
-	[[ -e "${install_dir}/jre/lib/amd64/jspawnhelper" ]] && \
+	if [[ -e "${install_dir}/subsonic.sh" ]]; then
+		zenfw::permission::exec_exec::set "${install_dir}/subsonic.sh" "${username}" "${username}"
+	fi
+	# JRE helpers are absent until _ensure_java finishes; a failed [[ ]] must not abort set -e.
+	if [[ -d "${install_dir}/jre/bin" ]]; then
+		zenfw::permission::exec_exec::set "${install_dir}/jre/bin" "${username}" "${username}"
+	fi
+	if [[ -e "${install_dir}/jre/lib/amd64/jspawnhelper" ]]; then
 		zenfw::permission::exec_exec::set "${install_dir}/jre/lib/amd64/jspawnhelper" "${username}" "${username}"
+	fi
 }
 
 _ensure_java() {
