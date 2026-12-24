@@ -2,9 +2,10 @@
 # shellcheck disable=SC1090,SC2154
 [[ -n "${KRATE_HANDLER_CONTEXT_FILE:-}" && -f "${KRATE_HANDLER_CONTEXT_FILE}" ]] && . "${KRATE_HANDLER_CONTEXT_FILE}"
 # @file applications/community/reiverr/reiverr
-# @project KRATE
-# @description Reiverr — git clone, pnpm build (Svelte + Nest), production server + Caddy proxy.
+# @description Reiverr 3 — git clone, pnpm workspace build (Svelte + Nest), production server + Caddy proxy.
 set -euo pipefail
+
+readonly _NODE_VERSION="22.19.0"
 
 _add() {
 	rm -rf "${install_dir:?}" 2>/dev/null || true
@@ -16,6 +17,18 @@ _add() {
 	app::lifecycle::record_effective_branch
 }
 
+_prepare_node() {
+	local pnpm_home="/home/${username}/.local/share/pnpm"
+	zenfw::workspace::pnpm::prepare "${username}"
+	# materialize_pnpm_node keeps an already installed Node; Reiverr 3 needs >=22.17.
+	zenfw::workspace::user::run "${username}" "/home/${username}" \
+		"export PNPM_HOME='${pnpm_home}'; \
+		export PATH=\"\${PNPM_HOME}/bin:\${PNPM_HOME}:/usr/local/bin:/usr/bin:/bin\"; \
+		/usr/local/bin/pnpm runtime set node '${_NODE_VERSION}' -g; \
+		test -x \"\${PNPM_HOME}/bin/node\"; \
+		\"\${PNPM_HOME}/bin/node\" -v | grep -Eq '^v22\\.'"
+}
+
 _config() {
 	local default_port secret
 	mkdir -p "${data_dir}/config" "${data_dir}/plugins"
@@ -24,20 +37,22 @@ _config() {
 	: "${default_port:?}"
 	secret="${service_apikey:-}"
 	[[ -n "${secret}" ]] || secret="$(openssl rand -base64 32 | tr -d '=\n/' | head -c 32)"
-	# Persist config/plugins under data_dir (upstream uses ./config relative to backend cwd).
+	# Persist SQLite under data_dir (upstream uses ./config relative to backend cwd).
 	rm -rf "${install_dir}/backend/config" "${install_dir}/backend/plugins"
 	ln -sfn "${data_dir}/config" "${install_dir}/backend/config"
 	ln -sfn "${data_dir}/plugins" "${install_dir}/backend/plugins"
 	zenfw::fs::env::set "${env_file}" "PORT" "${default_port}"
 	zenfw::fs::env::set "${env_file}" "HOST" "127.0.0.1"
 	zenfw::fs::env::set "${env_file}" "NODE_ENV" "production"
-	zenfw::fs::env::set "${env_file}" "SECRET" "${secret}"
+	zenfw::fs::env::set "${env_file}" "JWT_SECRET" "${secret}"
 	zenfw::fs::env::set "${env_file}" "ADMIN_USERNAME" "${username}"
 	zenfw::fs::env::set "${env_file}" "ADMIN_PASSWORD" "${user_password}"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::generate "${app_name}" false false
 	zenfw::service::manage start "${service_unit}"
+	_stamp_package_version
+	_wait_ui "${default_port}"
 }
 
 _update() {
@@ -52,27 +67,37 @@ _update() {
 }
 
 _provision() {
-	local main_ts pkg name build_env tsconfig build_tsconfig controller jellyfin vite_config router
+	local main_ts pkg build_env router login sessions frontend_pkg
 	main_ts="${install_dir}/backend/src/main.ts"
+	frontend_pkg="${install_dir}/frontend/package.json"
 	if [[ -f "${main_ts}" ]] && grep -q 'app.listen(9494)' "${main_ts}" 2>/dev/null; then
 		sed -i 's#await app.listen(9494);#await app.listen(Number(process.env.PORT || 9494), process.env.HOST || '\''127.0.0.1'\'');#' "${main_ts}"
 	fi
-	if ! grep -Fq '"express":' "${install_dir}/backend/package.json"; then
-		sed -i '/"express-http-proxy":/i\    "express": "^4.21.2",' "${install_dir}/backend/package.json"
-	fi
-	vite_config="${install_dir}/vite.config.ts"
-	sed -i -e '/@vitejs\/plugin-legacy/d' -e '/viteLegacyPlugin({/,/}),/d' "${vite_config}"
-	sed -i '/"@vitejs\/plugin-legacy":/d' "${install_dir}/package.json"
-	router="${install_dir}/src/lib/components/StackRouter/StackRouter.ts"
+	grep -Eq 'process\.env\.PORT|app\.listen\(9494\)' "${main_ts}" || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.reiverr.unable_to_bind_listen_port" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	}
+	router="${install_dir}/frontend/src/lib/components/StackRouter/stack-router.store.ts"
+	login="${install_dir}/frontend/src/lib/components/LoginForm.svelte"
+	sessions="${install_dir}/frontend/src/lib/stores/session.store.ts"
+	[[ -f "${router}" && -f "${login}" && -f "${sessions}" && -f "${frontend_pkg}" ]] || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.reiverr.frontend_layout_missing" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	}
+	# Path routing: keep in-app history under the KRATE URL base.
 	sed -i -e "s#const initialUrl = window.location.pathname;#const initialUrl = window.location.pathname.replace('${url_base%/}', '') || '/series';#" \
-		-e "s#history.replaceState(initialIndexes, '', initialUrl);#history.replaceState(initialIndexes, '', '${url_base%/}' + initialUrl);#" \
+		-e "s#history.replaceState(historyState, '', initialUrl);#history.replaceState(historyState, '', '${url_base%/}' + initialUrl);#" \
 		-e "s#location.assign(routeString);#location.assign('${url_base%/}' + routeString);#" \
-		-e "s#routeStringToRoute(routeString);#routeStringToRoute(routeString === '/' ? '/series' : routeString);#" \
-		-e "s#history.pushState(indexes, '', routeString);#history.pushState(indexes, '', '${url_base%/}' + routeString);#g" "${router}"
-	sed -i "s#window.location.origin || ''#window.location.origin + '${url_base%/}'#" "${install_dir}/src/lib/components/LoginForm.svelte"
-	sed -i "s|'baseUrl'|'baseUrl-${app_name}'|" "${install_dir}/src/lib/components/LoginForm.svelte"
-	sed -i "s|'sessions'|'sessions-${app_name}'|" "${install_dir}/src/lib/stores/session.store.ts"
-	for pkg in "${install_dir}" "${install_dir}/backend"; do
+		-e "s#history.pushState(historyState, '', routeString);#history.pushState(historyState, '', '${url_base%/}' + routeString);#g" \
+		"${router}"
+	sed -i "s#window.location.origin || ''#window.location.origin + '${url_base%/}'#" "${login}"
+	sed -i "s|'baseUrl'|'baseUrl-${app_name}'|" "${login}"
+	sed -i "s|'sessions'|'sessions-${app_name}'|" "${sessions}"
+	grep -Fq "${url_base%/}" "${router}" || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.reiverr.unable_to_apply_url_base" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	}
+	for pkg in "${install_dir}" "${install_dir}/frontend" "${install_dir}/backend"; do
 		cat >"${pkg}/.npmrc" <<'EOF'
 engine-strict=false
 strict-dep-builds=false
@@ -86,56 +111,71 @@ EOF
 	done
 	cat >"${install_dir}/pnpm-workspace.yaml" <<'EOF'
 packages:
-  - "."
+  - "frontend"
   - "backend"
-  - "backend/packages/*"
-allowBuilds:
-  "@nestjs/core": true
-  core-js: true
-  es5-ext: true
-  esbuild: true
-  sqlite3: true
-  svelte-preprocess: true
 EOF
-	while IFS= read -r pkg; do
-		name="$(sed -n 's/^[[:space:]]*"name"[[:space:]]*:[[:space:]]*"\(@aleksilassila\/[^"]*\)".*/\1/p' "${pkg}" | head -n 1)"
-		[[ -n "${name}" ]] || continue
-		find "${install_dir}" -name package.json -not -path '*/node_modules/*' -print0 |
-			xargs -0 sed -i -E "s|\"${name}\"[[:space:]]*:[[:space:]]*\"[^\"]+\"|\"${name}\": \"workspace:*\"|g"
-	done < <(find "${install_dir}" -name package.json -not -path '*/node_modules/*' 2>/dev/null)
+	zenfw::permission::read_exec::set "${install_dir}/pnpm-workspace.yaml" "${username}" "${username}"
 	while IFS= read -r pkg; do
 		sed -i -E \
 			-e 's/npm run --prefix ([^ ]+) ([^" ]+)/pnpm --dir \1 run \2/g' \
 			-e 's/npm run -w ([^ ]+) ([^" ]+)/pnpm --dir \1 run \2/g' \
 			-e 's/npm run ([^" ]+) -w ([^" ]+)/pnpm --dir \2 run \1/g' \
+			-e 's/npm run ([^" ]+) --workspace=([^" ]+)/pnpm --dir \2 run \1/g' \
 			-e 's/\bnpm run\b/pnpm run/g' \
 			-e 's/\bnpm i\b/pnpm install/g' \
 			-e 's/\bnpm install\b/pnpm install/g' \
 			"${pkg}"
 	done < <(find "${install_dir}" -name package.json -not -path '*/node_modules/*' 2>/dev/null)
-	tsconfig="${install_dir}/backend/tsconfig.json"
-	build_tsconfig="${install_dir}/backend/tsconfig.build.json"
-	controller="${install_dir}/backend/src/media-sources/media-sources.controller.ts"
-	jellyfin="${install_dir}/backend/packages/jellyfin.plugin/src/index.ts"
-	if [[ -f "${tsconfig}" ]]; then
-		sed -i 's/"lib": \["es6"\]/"lib": ["es6", "DOM"]/' "${tsconfig}"
-	fi
-	if [[ -f "${controller}" ]] && ! grep -Fq "from 'express';" "${controller}"; then
-		sed -i "1i import type { Request, Response } from 'express';" "${controller}"
-	fi
-	if [[ -f "${build_tsconfig}" ]] && ! grep -Eq '"scripts"[[:space:]]*,' "${build_tsconfig}"; then
-		sed -i '/"node_modules",/a\    "scripts",' "${build_tsconfig}"
-	fi
-	if [[ -f "${jellyfin}" ]]; then
-		sed -i 's/Readable\.from(proxyRes\.body)/Readable.from(proxyRes.body as any)/' "${jellyfin}"
-	fi
-	grep -Fq '"lib": ["es6", "DOM"]' "${tsconfig}" || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.reiverr.unable_to_enable_node_web_api_types" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+	_prepare_node || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.reiverr.unable_to_prepare_node" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
 		return 1
 	}
-	zenfw::workspace::pnpm::prepare "${username}"
-	build_env="PNPM_HOME=/home/${username}/.local/share/pnpm CI=true HUSKY=0 NODE_OPTIONS=--max-old-space-size=1024"
+	build_env="PNPM_HOME=/home/${username}/.local/share/pnpm PATH=/home/${username}/.local/share/pnpm/bin:/home/${username}/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin CI=true HUSKY=0 NODE_OPTIONS=--max-old-space-size=1024"
 	zenfw::workspace::node::build "${install_dir}" "${username}" build "${build_env}"
-	test -f "${install_dir}/backend/dist/src/main.js"
+	[[ -f "${install_dir}/backend/dist/src/main.js" ]] || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.reiverr.backend_build_missing" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	}
+	_ensure_runtime_modules || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.reiverr.runtime_modules_missing" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	}
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+}
+
+_ensure_runtime_modules() {
+	local pnpm_home="/home/${username}/.local/share/pnpm"
+	# Backend main.js imports express, but upstream only lists @types/express.
+	# pnpm also skips native rebuilds unless all dependency builds are allowed.
+	zenfw::workspace::user::run "${username}" "${install_dir}" \
+		"export PNPM_HOME='${pnpm_home}'; \
+		export PATH=\"\${PNPM_HOME}/bin:\${PNPM_HOME}:/usr/local/bin:/usr/bin:/bin\"; \
+		cd '${install_dir}'; \
+		if ! \"\${PNPM_HOME}/bin/node\" -e \"require.resolve('express', { paths: ['${install_dir}/backend'] })\" >/dev/null 2>&1; then \
+			/usr/local/bin/pnpm --dir backend add express --config.dangerouslyAllowAllBuilds=true --config.strict-dep-builds=false || true; \
+		fi; \
+		/usr/local/bin/pnpm rebuild --config.dangerouslyAllowAllBuilds=true --config.strict-dep-builds=false; \
+		\"\${PNPM_HOME}/bin/node\" -e \"require.resolve('express', { paths: ['${install_dir}/backend'] })\" >/dev/null; \
+		find '${install_dir}/node_modules/.pnpm' -path '*/node-datachannel/build/Release/node_datachannel.node' | grep -q ."
+}
+
+_stamp_package_version() {
+	local ver=""
+	if [[ -f "${install_dir}/frontend/package.json" ]]; then
+		ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("version",""))' \
+			"${install_dir}/frontend/package.json" 2>/dev/null || true)"
+	fi
+	if [[ -z "${ver}" && -f "${install_dir}/package.json" ]]; then
+		ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("version",""))' \
+			"${install_dir}/package.json" 2>/dev/null || true)"
+	fi
+	ver="$(app::release::normalize_version "${ver}" || true)"
+	[[ -n "${ver}" ]] && app::write_version "${ver}" || true
+}
+
+_wait_ui() {
+	local default_port="${1:?}" url
+	url="http://127.0.0.1:${default_port}/"
+	zenfw::request::wait::ping "${url}" 60 1000 true || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.reiverr.web_ui_did_not_become_ready" "${app_name}")"
 }

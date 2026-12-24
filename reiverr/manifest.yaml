@@ -42,9 +42,12 @@ systemd:
   exec:
     # One YAML element = one systemd argv token (service::generate quotes spaced paths).
     pre:
-      - /bin/sh
-      - -c
-      - /bin/mkdir -p /home/%i/.tmp/reiverr /home/%i/.local/share/pnpm /home/%i/.config/reiverr/config /home/%i/.config/reiverr/plugins && /home/%i/.local/share/pnpm/bin/node /opt/%i/reiverr/backend/node_modules/typeorm/cli.js migration:run -d /opt/%i/reiverr/backend/dist/data-source.js
+      - /bin/mkdir
+      - -p
+      - /home/%i/.tmp/reiverr
+      - /home/%i/.local/share/pnpm
+      - /home/%i/.config/reiverr/config
+      - /home/%i/.config/reiverr/plugins
     start:
       - /home/%i/.local/share/pnpm/bin/node
       - /opt/%i/reiverr/backend/dist/src/main.js
