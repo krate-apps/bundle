@@ -29,7 +29,11 @@ install:
     temp_dir: /home/%i/.tmp/nextcloud
   executable:
     - /usr/bin/php
-systemd: {}
+systemd:
+  environment:
+    file:
+      path: /home/%i/.krate/applications/nextcloud.env
+      mode: "0600"
 files:
   config:
     - /home/%i/.config/nextcloud/config/config.php
@@ -41,6 +45,10 @@ files:
   binary:
     - /opt/%i/nextcloud/occ
 autogen: []
+version:
+  probes:
+    - type: file
+      path: "{data_dir}/VERSION"
 security:
   network: true
   filesystem:
