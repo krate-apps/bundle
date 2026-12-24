@@ -24,6 +24,7 @@ install:
       beta: prerelease
   executable:
     - /opt/%i/recyclarr/recyclarr
+    - /opt/%i/recyclarr/recyclarr-server
 systemd:
   unit:
     TimeoutStopSec: 120
@@ -36,6 +37,7 @@ systemd:
       mode: "0600"
       variables:
         TMPDIR: /home/%i/.tmp/recyclarr
+        RECYCLARR_CONFIG_DIR: /home/%i/.config/recyclarr
   exec:
     pre:
       - /bin/mkdir
@@ -45,15 +47,15 @@ systemd:
     start:
       - /opt/%i/recyclarr/recyclarr
       - sync
-      - --app-data
-      - /home/%i/.config/recyclarr
 files:
   service: /etc/systemd/system/recyclarr@.service
   config:
     - /home/%i/.config/recyclarr/recyclarr.yml
+    - /home/%i/.config/recyclarr/secrets.yml
     - /home/%i/.krate/applications/recyclarr.env
   binary:
     - /opt/%i/recyclarr/recyclarr
+    - /opt/%i/recyclarr/recyclarr-server
 autogen: []
 security:
   network: true
