@@ -16,25 +16,27 @@ _add() {
 	fi
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
+	_write_version
 	zenfw::service::generate "${app_name}" true false
 	_config
 }
 
 _config() {
-	local config_file template_file
+	local config_file template_file example_file
 	mkdir -p "${data_dir}/config" "$(dirname "${env_file}")"
 	config_file="${data_dir}/config/config.yml"
 	template_file="${install_dir}/config/config.yml.template"
+	example_file="${data_dir}/config/config.yml.example"
+	if [[ -f "${template_file}" ]]; then
+		zenfw::fs::copy "${template_file}" "${example_file}"
+	fi
 	if [[ ! -f "${config_file}" ]]; then
-		if [[ -f "${template_file}" ]]; then
-			zenfw::fs::copy "${template_file}" "${config_file}"
-		else
-			cat >"${config_file}" <<'EOF'
-# Kometa — edit libraries / plex / tmdb before enabling the service.
+		cat >"${config_file}" <<'EOF'
+# Kometa — edit libraries and plex / jellyfin / emby before starting the service.
+# The upstream template is copied next to this file as config.yml.example.
 # Docs: https://kometa.wiki/
 libraries: {}
 EOF
-		fi
 	fi
 	[[ -f "${env_file}" ]] || : >"${env_file}"
 	zenfw::fs::env::set "${env_file}" "KOMETA_CONFIG" "${config_file}"
@@ -42,9 +44,15 @@ EOF
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
-	# No web UI / no Caddy. Start after config exists (user must fill Plex/etc.).
-	zenfw::service::manage start "${service_unit}" 2>/dev/null || \
-		zenfw::service::manage restart "${service_unit}" 2>/dev/null || true
+	_write_version
+	# No web UI / no Caddy. Start only after the owner fills a media-server URL.
+	if _config_ready "${config_file}"; then
+		zenfw::service::manage start "${service_unit}" 2>/dev/null || \
+			zenfw::service::manage restart "${service_unit}" 2>/dev/null || true
+	else
+		zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.kometa.edit_config_then_start" "${app_name}" "${config_file}" "${service_unit}" 2>/dev/null | awk 'NR==1{print; exit}')"
+	fi
 }
 
 _update() {
@@ -57,6 +65,7 @@ _update() {
 	fi
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
+	_write_version
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
@@ -82,4 +91,47 @@ _provision_runtime() {
 	test -f "${install_dir}/kometa.py"
 	test -x "${install_dir}/.venv/bin/python"
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
+}
+
+_write_version() {
+	local ver=""
+	if [[ -f "${install_dir}/VERSION" ]]; then
+		ver="$(tr -d '[:space:]' <"${install_dir}/VERSION" || true)"
+	fi
+	if [[ -z "${ver}" && -x "${install_dir}/.venv/bin/python" ]]; then
+		ver="$(zenfw::workspace::user::run "${username}" "${install_dir}" \
+			".venv/bin/python kometa.py --version" 2>/dev/null | awk '{print $NF; exit}' || true)"
+	fi
+	ver="$(app::release::normalize_version "${ver}" || true)"
+	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+ ]] || ver=""
+	[[ -n "${ver}" ]] && app::write_version "${ver}" || true
+}
+
+_config_ready() {
+	local config_file="${1:?}"
+	[[ -f "${config_file}" ]] || return 1
+	python3 - "${config_file}" <<'PY'
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+placeholders = ("192.168.1.12", "localhost:32400", "plex_url", "CHANGE_ME")
+ready = False
+section = ""
+for raw in text.splitlines():
+    line = raw.split("#", 1)[0].rstrip()
+    if not line.strip():
+        continue
+    indent = len(line) - len(line.lstrip(" "))
+    stripped = line.strip()
+    if indent == 0 and stripped.endswith(":"):
+        section = stripped[:-1].strip().lower()
+        continue
+    if section in {"plex", "jellyfin", "emby"} and stripped.lower().startswith("url:"):
+        url = stripped.split(":", 1)[1].strip().strip("\"'")
+        if url and not any(p in url for p in placeholders):
+            ready = True
+            break
+sys.exit(0 if ready else 1)
+PY
 }
