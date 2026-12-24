@@ -17,6 +17,9 @@ install:
     temp_dir: /home/%i/.tmp/unpackerr
   release:
     asset: linux_amd64.tar.gz
+    # Upstream publishes no current GitHub prerelease; beta uses the latest stable.
+    channel_guard:
+      prerelease: stable
     branches:
       main: release
       beta: prerelease
@@ -40,6 +43,7 @@ systemd:
         UN_START_DELAY: "1m"
         UN_LOG_FILE: /home/%i/.config/unpackerr/unpackerr.log
         UN_LOG_FILE_MB: "10"
+        UN_WEBSERVER_LISTEN_ADDR: "127.0.0.1:{default_port}"
   exec:
     pre:
       - /bin/mkdir
@@ -53,7 +57,8 @@ files:
     - /home/%i/.krate/applications/unpackerr.env
   binary:
     - /opt/%i/unpackerr/unpackerr
-autogen: []
+autogen:
+  - default_port
 security:
   network: true
   filesystem:
