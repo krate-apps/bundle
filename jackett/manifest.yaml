@@ -41,6 +41,7 @@ systemd:
       - --DataFolder
       - /home/%i/.config/jackett
       - --NoRestart
+      - --ListenPrivate
 files:
   service: /etc/systemd/system/jackett@.service
   config:

@@ -29,18 +29,32 @@ _config() {
 	merged_json="$(zenfw::json::merge "${current_json}" \
 		"Port" "${default_port}" \
 		"APIKey" "${apikey}" \
-		"BasePathOverride" "${url_base}")"
+		"BasePathOverride" "${url_base}" \
+		"LocalBindAddress" "127.0.0.1")"
+	zenfw::json::validate "${merged_json}" >/dev/null
+	# json::merge stores booleans as strings; Jackett expects a JSON boolean.
+	merged_json="$(python3 -c 'import json,sys
+cfg=json.loads(sys.argv[1])
+cfg["AllowExternal"]=False
+cfg["LocalBindAddress"]="127.0.0.1"
+print(json.dumps(cfg))
+' "${merged_json}")"
 	zenfw::json::validate "${merged_json}" >/dev/null
 	printf '%s\n' "${merged_json}" > "${config_file}"
+	zenfw::permission::private::set "${config_file}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
+	zenfw::permission::private::set "${config_file}" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::manage restart "${service_unit}"
+	zenfw::permission::private::set "${config_file}" "${username}" "${username}"
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
 	app::release::get "${install_dir}"
 	zenfw::service::manage restart "${service_unit}"
+	[[ -f "${data_dir}/ServerConfig.json" ]] && \
+		zenfw::permission::private::set "${data_dir}/ServerConfig.json" "${username}" "${username}"
 	zenfw::software::backup::create "${app_name}" "manual" "${install_dir}" "${username}"
 }
 
@@ -60,4 +74,7 @@ _secure() {
 	-H 'X-Requested-With: XMLHttpRequest' \
 	--data-binary "\"${user_password}\"" \
 	"${url}/api/v2.0/server/adminpassword"
+	rm -f "${cookie}"
+	[[ -f "${data_dir}/ServerConfig.json" ]] && \
+		zenfw::permission::private::set "${data_dir}/ServerConfig.json" "${username}" "${username}"
 }
