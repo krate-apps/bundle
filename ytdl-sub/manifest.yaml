@@ -12,12 +12,17 @@ dependencies:
 install:
   layout:
     backup_dir: /home/%i/.krate/backups/ytdl-sub
+    # data_dir is wiped on uninstall — keep config here. Downloads live under medias.
     data_dir: /home/%i/.config/ytdl-sub
     install_dir: /opt/%i/ytdl-sub
     temp_dir: /home/%i/.tmp/ytdl-sub
+    medias_dir: /home/%i/medias/ytdl-sub
   release:
     # Exact release asset name (linux amd64 binary).
     asset: ytdl-sub
+    # Upstream publishes no current GitHub prerelease; beta uses the latest stable.
+    channel_guard:
+      prerelease: stable
     branches:
       main: release
       beta: prerelease
