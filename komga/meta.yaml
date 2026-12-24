@@ -9,4 +9,16 @@ links:
 tier: pro
 category: streaming
 install_mode: local
+password_constraints:
+  min_length: 8
+  max_length: 128
+  require_upper: false
+  require_digit: false
+autocomplete_options:
+  - -b
 ui_options:
+  branches:
+    options:
+      - main
+      - beta
+    label: app.branch

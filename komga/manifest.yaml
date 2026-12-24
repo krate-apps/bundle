@@ -6,7 +6,7 @@ runtime:
 dependencies:
   apt:
     common:
-      packages: openjdk-21-jre-headless curl ca-certificates
+      packages: openjdk-25-jre-headless curl ca-certificates
 install:
   layout:
     backup_dir: /home/%i/.krate/backups/komga
@@ -16,7 +16,11 @@ install:
   release:
     # Matches komga-<version>.jar (not sources / other artifacts).
     asset: komga-
+    branches:
+      main: latest
+      beta: prerelease
   executable:
+    - /opt/%i/komga/java
     - /opt/%i/komga/komga.jar
 systemd:
   unit:
@@ -42,7 +46,7 @@ systemd:
       - /home/%i/.tmp/komga
       - /home/%i/.config/komga
     start:
-      - /usr/bin/java
+      - /opt/%i/komga/java
       - -Djava.awt.headless=true
       - -jar
       - /opt/%i/komga/komga.jar
@@ -57,7 +61,10 @@ files:
     - /home/%i/.config/komga/VERSION
   proxy:
     - /etc/caddy/softwares/%i.komga.caddy
+  database:
+    - /home/%i/.config/komga/database.sqlite
   binary:
+    - /opt/%i/komga/java
     - /opt/%i/komga/komga.jar
 autogen:
   - default_port
