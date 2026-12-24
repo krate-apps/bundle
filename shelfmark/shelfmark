@@ -54,6 +54,8 @@ _config() {
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::generate "${app_name}" false false
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
+	_wait_ui "${default_port}"
+	_write_version
 }
 
 _update() {
@@ -63,14 +65,86 @@ _update() {
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
+_remove() {
+	# Lifecycle stops the unit after the handler, so gunicorn still holds the
+	# control socket here. Stop first, then drop the leftover home directory.
+	zenfw::service::manage stop "${service_unit}" || true
+	rm -f "/home/${username}/.gunicorn/gunicorn.ctl"
+	rmdir "/home/${username}/.gunicorn" 2>/dev/null || true
+}
+
+_tag_is_prerelease() {
+	local tag="${1,,}"
+	[[ "${tag}" =~ (alpha|beta|rc|dev|pre|nightly) ]]
+}
+
+_latest_github_tag() {
+	local want_pre="${1:?}" tag="" latest_stable="" latest_pre=""
+	while IFS= read -r tag; do
+		[[ "${tag}" =~ ^v?[0-9] ]] || continue
+		if _tag_is_prerelease "${tag}"; then
+			latest_pre="${tag}"
+		else
+			latest_stable="${tag}"
+		fi
+	done < <(git ls-remote --tags --refs "https://github.com/${app_repo}.git" 2>/dev/null |
+		awk '{print $2}' | sed 's#^refs/tags/##' | sort -V)
+	if [[ "${want_pre}" == "1" && -n "${latest_pre}" ]]; then
+		printf '%s\n' "${latest_pre}"
+	else
+		printf '%s\n' "${latest_stable}"
+	fi
+}
+
+_clone_ref() {
+	local ref="${1:?}"
+	zenfw::git::clone "${app_repo}" "${install_dir}" "${ref}"
+}
+
 _fetch_source() {
 	# Clone only: GitHub source tarball burns the unauthenticated API quota.
-	local ref ver
+	# Manifest channel tokens are not git branches; resolve them to release tags.
+	local ref tag=""
 	ref="$(app::update_branch)"
-	zenfw::git::clone "${app_repo}" "${install_dir}" "${ref}" ||
+	case "${ref}" in
+	release)
+		tag="$(_latest_github_tag 0)"
+		;;
+	prerelease)
+		tag="$(_latest_github_tag 1)"
+		;;
+	esac
+	if [[ -n "${tag}" ]]; then
+		_clone_ref "${tag}" || return 1
+	elif [[ "${ref}" == "release" || "${ref}" == "prerelease" ]]; then
+		return 1
+	elif [[ -n "${ref}" ]]; then
+		_clone_ref "${ref}" || zenfw::git::clone "${app_repo}" "${install_dir}" || return 1
+	else
 		zenfw::git::clone "${app_repo}" "${install_dir}" || return 1
-	ver="$(git -C "${install_dir}" describe --tags --abbrev=0 2>/dev/null || true)"
+	fi
+}
+
+_write_version() {
+	local ver=""
+	if [[ -d "${install_dir}/.git" ]]; then
+		# Shallow clones omit tags, so describe would otherwise stamp a commit hash.
+		zenfw::workspace::user::run "${username}" "${install_dir}" "git fetch --tags --force" >/dev/null 2>&1 || true
+		ver="$(git -C "${install_dir}" describe --tags --abbrev=0 2>/dev/null || true)"
+		if [[ -z "${ver}" ]]; then
+			ver="$(git -C "${install_dir}" tag --list 'v*' --sort=-v:refname | head -n 1 || true)"
+		fi
+	fi
+	ver="${ver#v}"
+	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+ ]] || ver=""
 	app::write_version "${ver}" || true
+}
+
+_wait_ui() {
+	local default_port="${1:?}" url
+	url="http://127.0.0.1:${default_port}${url_base%/}/"
+	zenfw::request::wait::ping "${url}" 90 1000 false || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shelfmark.web_ui_did_not_become_ready" "${app_name}")"
 }
 
 _provision() {
@@ -82,6 +156,8 @@ _provision() {
 	_fetch_source
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	printf '%s\n' "${_PYTHON_VERSION}" >"${install_dir}/.python-version"
+	chown "${username}:${username}" "${install_dir}/.python-version"
+	chmod 644 "${install_dir}/.python-version"
 	zenfw::workspace::pnpm::prepare "${username}"
 
 	printf '%s\n' \
