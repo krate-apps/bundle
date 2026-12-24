@@ -69,6 +69,10 @@ files:
     - /opt/%i/medusa/.venv/bin/python
 autogen:
   - default_port
+version:
+  probes:
+    - type: file
+      path: "{data_dir}/VERSION"
 security:
   network: true
   filesystem:

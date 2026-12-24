@@ -20,6 +20,7 @@ _add() {
 	fi
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
+	_write_version
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
@@ -80,6 +81,7 @@ _update() {
 	fi
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
+	_write_version
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 	_config
 }
@@ -104,4 +106,12 @@ _provision_runtime() {
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
 }
 
-# File probe on start.py returns the shebang, not a version.
+# Git clones have no release tag in HarmonyUI; start.py only prints a shebang.
+_write_version() {
+	local ver=""
+	if [[ -f "${install_dir}/medusa/common.py" ]]; then
+		ver="$(sed -n "s/^VERSION[[:space:]]*=[[:space:]]*['\"]\\([^'\"]*\\).*/\\1/p" \
+			"${install_dir}/medusa/common.py" | head -n1 || true)"
+	fi
+	app::write_version "${ver}" || true
+}
