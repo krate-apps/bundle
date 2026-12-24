@@ -7,7 +7,7 @@
 set -euo pipefail
 
 _add() {
-	zenfw::dependency::apt::install_inline "x2goserver" "x2goserver-xsession" "xfce4" || true
+	zenfw::dependency::apt::install_inline "x2goserver" "x2goserver-xsession" "xfce4"
 	zenfw::verify::command x2golistsessions || {
 		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.x2go.x2golistsessions_missing_after_apt_install" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
 		return 1
@@ -32,13 +32,41 @@ _config() {
 	_write_verify
 	# No web UI / no Caddy. Sessions are accepted over SSH by system x2goserver.
 	[[ -e "${install_dir}/x2go-verify" ]] && zenfw::permission::exec_exec::set "${install_dir}/x2go-verify" "${username}" "${username}"
+	_write_version
 	zenfw::service::manage start "${service_unit}" 2>/dev/null || true
 }
 
 _update() {
-	zenfw::dependency::apt::install_inline "x2goserver" "x2goserver-xsession" "xfce4" || true
+	zenfw::dependency::apt::install_inline "x2goserver" "x2goserver-xsession" "xfce4"
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
+}
+
+_remove() {
+	local other="" pkg
+	# Keep the shared apt packages while another instance still uses them.
+	other="$(find /home -mindepth 4 -maxdepth 4 -path '/home/*/.krate/applications/x2go.env' \
+		! -path "/home/${username}/.krate/applications/x2go.env" -print -quit 2>/dev/null || true)"
+	[[ -n "${other}" ]] && return 0
+	# Purge the metapackages and the X2Go libraries they pulled in. Do not
+	# apt-get autoremove: that would drop unrelated unused packages on the host.
+	for pkg in x2goserver x2goserver-xsession x2goserver-x2goagent x2goserver-common \
+		libx2go-server-perl libx2go-server-db-perl libx2go-config-perl \
+		libx2go-log-perl libx2go-utils-perl; do
+		if dpkg-query -W -f='${Status}' "${pkg}" 2>/dev/null | grep -Eq 'ok (installed|config-files)'; then
+			# purge, not remove: apt-get remove leaves conffiles (dpkg rc).
+			DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 purge -y "${pkg}" || true
+		fi
+	done
+}
+
+# Apt reports "4.1.0.6-…"; Harmony already uses the upstream number.
+_write_version() {
+	local ver=""
+	ver="$(dpkg-query -W -f='${Version}' x2goserver 2>/dev/null || true)"
+	ver="$(app::release::normalize_version "${ver}" || true)"
+	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+ ]] || ver=""
+	app::write_version "${ver}" || true
 }
 
 _write_readme() {
