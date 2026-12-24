@@ -55,7 +55,7 @@ files:
     - /home/%i/.krate/applications/bazarr4k.env
     - /home/%i/.config/bazarr4k/config/config.yaml
   database:
-    - /home/%i/.config/bazarr4k/db/bazarr4k.db
+    - /home/%i/.config/bazarr4k/db/bazarr.db
   proxy:
     - /etc/caddy/softwares/%i.bazarr4k.caddy
   binary:
