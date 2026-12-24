@@ -53,7 +53,6 @@ systemd:
       - --webservice-interface=127.0.0.1
       - --server-datafolder=${DUPLICATI_HOME}
       - --webservice-allowed-hostnames=*
-      - --webservice-password=${DUPLICATI_PASSWORD}
 files:
   service: /etc/systemd/system/duplicati@.service
   config:
