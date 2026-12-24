@@ -41,6 +41,10 @@ systemd:
       - -f
       - --config-dir
       - /home/%i/.config/transmission
+    post:
+      - /bin/sh
+      - -c
+      - sleep 2 && chmod 600 /home/%i/.config/transmission/settings.json
 files:
   service: /etc/systemd/system/transmission@.service
   config:
