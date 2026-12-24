@@ -60,10 +60,12 @@ EOF
 		sed -i "s/{/{\n  \"TokenKey\": \"$(openssl rand -base64 36 | tr '+/' '-_' | tr -d '=\n')\",/" "${settings_file}"
 	fi
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
+	zenfw::permission::private::set "${settings_file}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	[[ -e "${install_dir}/Kavita" ]] && zenfw::permission::exec_exec::set "${install_dir}/Kavita" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
+	zenfw::permission::private::set "${settings_file}" "${username}" "${username}"
 }
 
 _update() {
