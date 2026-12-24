@@ -12,7 +12,8 @@ install:
   release:
     branches:
       main: main
-      beta: dev
+      # Upstream no longer publishes a `dev` branch; beta tracks main.
+      beta: main
   layout:
     backup_dir: /home/%i/.krate/backups/quasarr
     data_dir: /home/%i/.config/quasarr
