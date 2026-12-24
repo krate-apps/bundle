@@ -15,6 +15,7 @@ install:
     data_dir: /home/%i/.config/nzbget
     backup_dir: /home/%i/.krate/backups/nzbget
     scripts_dir: /home/%i/.config/nzbget/scripts
+    medias_dir: /home/%i/medias/nzbget
     downloads_dir: /home/%i/medias/nzbget/downloads
     incomplete_dir: /home/%i/medias/nzbget/incomplete
     logs_dir: /home/%i/medias/nzbget/logs
@@ -58,6 +59,7 @@ files:
   service: /etc/systemd/system/nzbget@.service
   config:
     - /home/%i/.config/nzbget/nzbget.conf
+    - /home/%i/.krate/applications/nzbget.env
   proxy:
     - /etc/caddy/softwares/%i.nzbget.caddy
   binary:
