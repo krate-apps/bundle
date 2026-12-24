@@ -10,9 +10,11 @@ readonly _API_CONFIG_HOST="api/v3/config/host"
 
 _add() {
 	app::release::get "${install_dir}"
+	_write_version
 	zenfw::service::generate "${app_name}" true true
 	_config
 	_secure
+	_write_version
 }
 
 _config() {
@@ -37,8 +39,36 @@ _config() {
 _update() {
 	zenfw::service::manage stop "${service_unit}"
 	app::release::get "${install_dir}"
+	_write_version
 	zenfw::service::manage restart "${service_unit}"
+	_write_version
 	zenfw::software::backup::create "${app_name}" "manual" "${install_dir}" "${username}"
+}
+
+_write_version() {
+	local info="${install_dir}/package_info" ver="" api_key listen_port status_json
+	if [[ -f "${info}" ]]; then
+		ver="$(awk -F= 'BEGIN{IGNORECASE=1} $1 ~ /^[[:space:]]*Version[[:space:]]*$/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "${info}" || true)"
+	fi
+	if [[ -z "${ver}" && -f "${env_file}" ]]; then
+		api_key="$(zenfw::fs::env::get "${env_file}" "WHISPARR__AUTH__APIKEY" 2>/dev/null || true)"
+		listen_port="$(zenfw::fs::env::get "${env_file}" "WHISPARR__SERVER__PORT" 2>/dev/null || true)"
+		listen_port="${listen_port//[^0-9]/}"
+		if [[ -n "${api_key}" && -n "${listen_port}" ]]; then
+			status_json="$(API_SERVICE_APIKEY="${api_key}" zenfw::request::app::get \
+				"http://127.0.0.1:${listen_port}${url_base%/}/api/v3/system/status" true "X-API-KEY" 2>/dev/null || true)"
+			ver="$(python3 -c 'import json,sys
+try:
+    print(json.loads(sys.argv[1]).get("version") or "")
+except Exception:
+    print("")
+' "${status_json}" 2>/dev/null || true)"
+		fi
+	fi
+	ver="$(app::release::normalize_version "${ver}" || true)"
+	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+$ ]] || ver=""
+	[[ "${ver}" == *-dev ]] && ver=""
+	[[ -n "${ver}" ]] && app::write_version "${ver}" || true
 }
 
 _secure() {
