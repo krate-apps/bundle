@@ -6,7 +6,7 @@ runtime:
 dependencies:
   apt:
     common:
-      packages: ca-certificates-mono mono-devel mediainfo sqlite3
+      packages: mediainfo sqlite3
 install:
   layout:
     backup_dir: /home/%i/.krate/backups/whisparr
@@ -33,6 +33,7 @@ systemd:
         WHISPARR__SERVER__ALLOWEDHOSTS: "localhost,127.0.0.1"
         WHISPARR__SERVER__BINDADDRESS: 127.0.0.1
         WHISPARR__SERVER__PORT: "{default_port}"
+        WHISPARR__SERVER__URLBASE: "{url_base}"
         WHISPARR__SERVER__ENABLESSL: "False"
         WHISPARR__SERVER__SSLPORT: "{ssl_port}"
         WHISPARR__AUTH__APIKEY: "{apikey}"
@@ -55,7 +56,7 @@ files:
   config:
     - /home/%i/.krate/applications/whisparr.env
   database:
-    - /home/%i/.config/whisparr/whisparr.db
+    - /home/%i/.config/whisparr/whisparr2.db
   proxy:
     - /etc/caddy/softwares/%i.whisparr.caddy
   binary:
