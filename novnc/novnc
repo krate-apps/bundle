@@ -27,6 +27,7 @@ _add() {
 		return 1
 	}
 	_write_run
+	_write_version
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
@@ -52,6 +53,7 @@ _config() {
 	# Optional desktop (xfce4) is omitted to keep the image light — empty X session is fine for noVNC.
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${access_path}" true "${username}"
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
+	_wait_ui "${default_port}"
 }
 
 _update() {
@@ -68,8 +70,38 @@ _update() {
 		return 1
 	}
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	_write_version
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
+}
+
+_remove() {
+	zenfw::proxy::remove "${app_name}" "${username}" || true
+	zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
+	zenfw::service::manage disable "${service_unit}" 2>/dev/null || true
+	local parent
+	parent="$(dirname "${data_dir}")"
+	rmdir "${parent}" 2>/dev/null || true
+}
+
+_write_version() {
+	local ver=""
+	if [[ -f "${install_dir}/package.json" ]]; then
+		ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("version",""))' "${install_dir}/package.json" 2>/dev/null || true)"
+	fi
+	if [[ -z "${ver}" ]]; then
+		ver="$(zenfw::git::release::detect_version "" "" "${app_repo:-}" "false" || true)"
+	fi
+	ver="$(app::release::normalize_version "${ver}" || true)"
+	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+ ]] || ver=""
+	app::write_version "${ver}" || true
+}
+
+_wait_ui() {
+	local default_port="${1:?}" url
+	url="http://127.0.0.1:${default_port}/vnc.html"
+	zenfw::request::wait::ping "${url}" 60 1000 false || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.novnc.web_ui_did_not_become_ready" "${app_name}")"
 }
 
 _write_run() {

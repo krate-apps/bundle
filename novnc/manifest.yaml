@@ -60,6 +60,13 @@ files:
     - /opt/%i/novnc/novnc-run
 autogen:
   - default_port
+version:
+  probes:
+    - type: file
+      path: "{data_dir}/VERSION"
+    - type: file
+      path: "{install_dir}/package.json"
+      field: version
 security:
   network: true
   filesystem:
