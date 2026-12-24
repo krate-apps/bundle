@@ -17,15 +17,27 @@ _add() {
 
 _config() {
 	local default_port subpath
-	mkdir -p "${data_dir}"
+	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port}"
+	default_port="${service_default_port//[^0-9]/}"
+	: "${default_port:?}"
 	subpath="${url_base#/}"
 	subpath="${subpath%/}"
+	[[ -f "${env_file}" ]] || : >"${env_file}"
 	zenfw::fs::env::set "${env_file}" "SUGGESTARR_PORT" "${default_port}"
 	zenfw::fs::env::set "${env_file}" "SUBPATH" "${subpath}"
+	zenfw::fs::env::set "${env_file}" "HOME" "/home/${username}"
+	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
-	zenfw::service::manage start "${service_unit}"
+	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
+	_wait_ui "${default_port}"
+}
+
+_wait_ui() {
+	local default_port="${1:?}" url
+	url="http://127.0.0.1:${default_port}${url_base%/}/"
+	zenfw::request::wait::ping "${url}" 90 1000 false || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.suggestarr.web_ui_did_not_become_ready" "${app_name}")"
 }
 
 # POST /api/auth/setup on first boot (loopback only). Same idea as Requestrr/Radarr hardening.
@@ -62,18 +74,74 @@ _update() {
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
+_tag_is_prerelease() {
+	local tag="${1,,}"
+	[[ "${tag}" =~ (alpha|beta|rc|dev|pre|nightly) ]]
+}
+
+_latest_github_tag() {
+	local want_pre="${1:?}" tag="" latest_stable="" latest_pre=""
+	while IFS= read -r tag; do
+		[[ "${tag}" =~ ^v?[0-9] ]] || continue
+		if _tag_is_prerelease "${tag}"; then
+			latest_pre="${tag}"
+		else
+			latest_stable="${tag}"
+		fi
+	done < <(git ls-remote --tags --refs "https://github.com/${app_repo}.git" 2>/dev/null |
+		awk '{print $2}' | sed 's#^refs/tags/##' | sort -V)
+	if [[ "${want_pre}" == "1" && -n "${latest_pre}" ]]; then
+		printf '%s\n' "${latest_pre}"
+	else
+		printf '%s\n' "${latest_stable}"
+	fi
+}
+
 _fetch() {
-	local dest="${1:?}" ver
+	local dest="${1:?}" ref tag=""
 	rm -rf "${dest:?}" 2>/dev/null || true
 	mkdir -p "${dest}"
 	# Clone only: GitHub source tarball burns the unauthenticated API quota.
-	zenfw::git::clone "${app_repo}" "${dest}" "$(app::update_branch)" ||
+	# Manifest channel token "release" is not a git branch; resolve it to a tag.
+	ref="$(app::update_branch)"
+	case "${ref}" in
+	release)
+		tag="$(_latest_github_tag 0)"
+		;;
+	prerelease)
+		tag="$(_latest_github_tag 1)"
+		;;
+	esac
+	if [[ -n "${tag}" ]]; then
+		zenfw::git::clone "${app_repo}" "${dest}" "${tag}" || return 1
+	elif [[ "${ref}" == "release" || "${ref}" == "prerelease" ]]; then
+		return 1
+	elif [[ -n "${ref}" ]]; then
+		zenfw::git::clone "${app_repo}" "${dest}" "${ref}" ||
+			zenfw::git::clone "${app_repo}" "${dest}" || return 1
+	else
 		zenfw::git::clone "${app_repo}" "${dest}" || return 1
-	ver="$(git -C "${dest}" describe --tags --abbrev=0 2>/dev/null || true)"
+	fi
+	_write_version "${dest}"
+}
+
+_write_version() {
+	local dest="${1:?}" ver=""
+	if [[ -d "${dest}/.git" ]]; then
+		# Shallow clones omit tags, so describe would otherwise stamp a commit hash.
+		zenfw::workspace::user::run "${username}" "${dest}" "git fetch --tags --force" >/dev/null 2>&1 || true
+		ver="$(git -C "${dest}" describe --tags --abbrev=0 2>/dev/null || true)"
+		if [[ -z "${ver}" ]]; then
+			ver="$(git -C "${dest}" tag --list 'v*' --sort=-v:refname | head -n 1 || true)"
+		fi
+	fi
+	ver="${ver#v}"
+	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+ ]] || ver=""
 	app::write_version "${ver}" || true
 }
 
 # /api/health has no version; uv venv has no pip for the pip probe.
+# /api/health returns 503 until TMDB is configured, so readiness uses the web UI.
 _provision() {
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	zenfw::workspace::node::convert "${install_dir}/client" "${username}"
@@ -84,6 +152,12 @@ _provision() {
 		[[ -e "${item}" ]] || continue
 		zenfw::fs::copy "${item}" "${install_dir}/static/$(basename "${item}")"
 	done
+	# fs::copy can leave the static tree root-owned; the service user must read index.html.
+	zenfw::permission::read_exec::set "${install_dir}/static" "${username}" "${username}"
+	[[ -f "${install_dir}/static/index.html" ]] || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.suggestarr.web_ui_did_not_become_ready" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	}
 	zenfw::workspace::venv::create "${install_dir}" "${username}" false
 	[[ -f "${install_dir}/api_service/requirements.txt" ]] || {
 		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.suggestarr.api_service_requirements_txt_not_found" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
