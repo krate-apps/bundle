@@ -61,6 +61,8 @@ files:
   service: /etc/systemd/system/kapowarr@.service
   config:
     - /home/%i/.krate/applications/kapowarr.env
+  database:
+    - /home/%i/.config/kapowarr/db/Kapowarr.db
   proxy:
     - /etc/caddy/softwares/%i.kapowarr.caddy
   binary:
