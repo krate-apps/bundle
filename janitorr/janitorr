@@ -31,6 +31,7 @@ _config() {
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	# No web UI / no Caddy (v2+ removed the HTTP listener entirely).
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
+	_wait_running
 }
 
 _update() {
@@ -62,9 +63,10 @@ _build_jar() {
 	rm -rf "${srcdir}"
 	mkdir -p "${srcdir}" "${install_dir}"
 	app::release::get "${srcdir}" "${app_repo}" source
-	if [[ ! -f "${data_dir}/application.yml" && -f "${srcdir}/src/main/resources/application-template.yml" ]]; then
+	if [[ -f "${srcdir}/src/main/resources/application-template.yml" ]]; then
 		mkdir -p "${data_dir}"
-		zenfw::fs::copy "${srcdir}/src/main/resources/application-template.yml" "${data_dir}/application.yml"
+		zenfw::fs::copy "${srcdir}/src/main/resources/application-template.yml" \
+			"${data_dir}/application.yml.example"
 	fi
 	# Debian OpenJDK is not Adoptium; drop the vendor pin so Gradle uses JAVA_HOME
 	# instead of downloading Temurin 25 with no installer output.
@@ -101,17 +103,19 @@ _build_jar() {
 
 _seed_application_yml() {
 	local yml="${data_dir}/application.yml" template
-	[[ -f "${yml}" ]] && return 0
-	# Prefer upstream template from a shallow clone tip if already built; else minimal stub.
-	template="$(find /tmp -path '*/janitorr*/src/main/resources/application-template.yml' -print -quit 2>/dev/null || true)"
-	if [[ -z "${template}" || ! -f "${template}" ]]; then
-		# Fetch template once without full build tree.
-		if curl -fsSL -o "${yml}.tmp" \
-			"https://raw.githubusercontent.com/Schaka/janitorr/main/src/main/resources/application-template.yml" 2>/dev/null; then
-			zenfw::fs::move "${yml}.tmp" "${yml}"
-		else
-			cat >"${yml}" <<'EOF'
-# Janitorr — copy settings from upstream application-template.yml and edit before relying on deletes.
+	mkdir -p "${data_dir}/logs"
+	if [[ ! -f "${yml}" ]]; then
+		template="${data_dir}/application.yml.example"
+		if [[ ! -f "${template}" ]]; then
+			template="$(find "${data_dir}" -maxdepth 1 -name 'application-template.yml' -print -quit 2>/dev/null || true)"
+		fi
+		if [[ -z "${template}" || ! -f "${template}" ]]; then
+			if curl -fsSL -o "${yml}.tmp" \
+				"https://raw.githubusercontent.com/Schaka/janitorr/main/src/main/resources/application-template.yml" 2>/dev/null; then
+				zenfw::fs::move "${yml}.tmp" "${yml}"
+			else
+				cat >"${yml}" <<EOF
+# Janitorr — copy settings from application.yml.example and edit before relying on deletes.
 # Docs: https://github.com/Schaka/janitorr/wiki
 # Dry-run stays on until you intentionally disable it.
 application:
@@ -120,16 +124,82 @@ logging:
   level:
     com.github.schaka: INFO
   file:
-    name: "logs/janitorr.log"
+    name: "${data_dir}/logs/janitorr.log"
 EOF
+			fi
+		else
+			zenfw::fs::copy "${template}" "${yml}"
 		fi
-	else
-		zenfw::fs::copy "${template}" "${yml}"
+		_disable_placeholder_clients "${yml}"
 	fi
-	# Point file logging into data_dir/logs when template uses /logs.
-	if grep -q '/logs/janitorr.log' "${yml}" 2>/dev/null; then
-		zenfw::fs::replace "${yml}" "/logs/janitorr.log" "${data_dir}/logs/janitorr.log"
+	_rewrite_log_path "${yml}"
+	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
+	[[ -f "${data_dir}/application.yml.example" ]] && \
+		zenfw::permission::read_exec::set "${data_dir}/application.yml.example" "${username}" "${username}"
+}
+
+# First-install template enables Seerr/Sonarr/Radarr/Jellyfin with placeholder URLs.
+# Leave those clients off until the instance owner fills real endpoints.
+_disable_placeholder_clients() {
+	local yml="${1:?}"
+	python3 - "${yml}" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+clients = {
+    "sonarr",
+    "radarr",
+    "bazarr",
+    "jellyfin",
+    "emby",
+    "jellyseerr",
+    "seerr",
+    "jellystat",
+    "streamystats",
+    "janitorr-stats",
+}
+out = []
+section = ""
+for line in path.read_text(encoding="utf-8").splitlines(True):
+    stripped = line.lstrip(" ")
+    indent = len(line) - len(stripped)
+    body = stripped.rstrip("\n")
+    if indent == 0 and body and not body.startswith("#"):
+        section = ""
+    elif indent == 2 and body.endswith(":"):
+        name = body[:-1].strip()
+        section = name if name in clients else ""
+    if section and indent >= 4 and body.lstrip().startswith("enabled:"):
+        prefix = line[: len(line) - len(stripped)]
+        comment = ""
+        if "#" in body:
+            comment = "  #" + body.split("#", 1)[1]
+        nl = "\n" if line.endswith("\n") else ""
+        line = f"{prefix}enabled: false{comment}{nl}"
+    out.append(line)
+path.write_text("".join(out), encoding="utf-8")
+PY
+}
+
+_rewrite_log_path() {
+	local yml="${1:?}" dest="${data_dir}/logs/janitorr.log"
+	[[ -f "${yml}" ]] || return 0
+	if grep -qE 'name:[[:space:]]*"?/logs/janitorr\.log"?' "${yml}" 2>/dev/null; then
+		sed -i -E "s|name:[[:space:]]*\"?/logs/janitorr\\.log\"?|name: \"${dest}\"|" "${yml}"
 		rm -f "${yml}.bak"
 	fi
-	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
+}
+
+_wait_running() {
+	local i
+	for i in 1 2 3 4 5 6 7 8; do
+		if systemctl is-active --quiet "${service_unit}"; then
+			sleep 2
+			systemctl is-active --quiet "${service_unit}" && return 0
+		fi
+		sleep 1
+	done
+	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.janitorr.service_did_not_stay_running" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+	return 1
 }
