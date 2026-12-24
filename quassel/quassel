@@ -54,6 +54,8 @@ EOF
 	[[ -e "${install_dir}/bin/quasselcore" ]] && zenfw::permission::exec_exec::set "${install_dir}/bin/quasselcore" "${username}" "${username}"
 	[[ -e "${install_dir}/quassel-run" ]] && zenfw::permission::exec_exec::set "${install_dir}/quassel-run" "${username}" "${username}"
 	zenfw::service::manage restart "${service_unit}"
+	_stamp_core_version
+	_wait_ui "${web_port}"
 }
 
 _update() {
@@ -62,6 +64,28 @@ _update() {
 	_fetch_and_build
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
+}
+
+_stamp_core_version() {
+	local ver=""
+	[[ -x "${install_dir}/bin/quasselcore" ]] || return 0
+	ver="$("${install_dir}/bin/quasselcore" --version 2>/dev/null | awk '{
+		for (i = 1; i <= NF; i++) {
+			if ($i ~ /^v?[0-9]+\.[0-9]/) {
+				sub(/^v/, "", $i)
+				print $i
+				exit
+			}
+		}
+	}' || true)"
+	[[ -n "${ver}" ]] && app::write_version "${ver}" || true
+}
+
+_wait_ui() {
+	local web_port="${1:?}" url
+	url="http://127.0.0.1:${web_port}${url_base%/}/"
+	zenfw::request::wait::ping "${url}" 60 1000 true || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.quassel.web_ui_did_not_become_ready" "${app_name}")"
 }
 
 # APT build deps come from the manifest via lifecycle; only Node/pnpm is handler-side.
