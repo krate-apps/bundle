@@ -43,6 +43,7 @@ systemd:
         CONFIG_PATH: /home/%i/.config/audiobookshelf/config
         METADATA_PATH: /home/%i/.config/audiobookshelf/metadata
         ROUTER_BASE_PATH: "{url_base}"
+        REACT_CLIENT_PATH: /opt/%i/audiobookshelf/client-react
   exec:
     pre:
       - /bin/mkdir
@@ -54,7 +55,7 @@ systemd:
       - /home/%i/medias/libraries/audiobooks
     start:
       - /home/%i/.local/share/pnpm/bin/node
-      - index.js
+      - dist-server/index.js
 files:
   service: /etc/systemd/system/audiobookshelf@.service
   config:

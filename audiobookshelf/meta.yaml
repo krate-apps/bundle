@@ -4,7 +4,7 @@ description: "Self-hosted audiobook and podcast server with multi-user libraries
 links:
   homepage: https://www.audiobookshelf.org
   documentation: https://www.audiobookshelf.org/docs
-  source: https://github.com/advplyr/audiobookshelf
+  source: https://github.com/audiobookshelf/audiobookshelf
   krate_docs: https://runkrate.com/docs/software/core/audiobookshelf
 tier: pro
 category: streaming
