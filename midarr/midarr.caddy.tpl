@@ -14,5 +14,6 @@ route @app_route_{{ROUTE_TAG}} {
 		header_up -Accept-Encoding
 		header_down -x-webkit-csp
 		header_down -content-security-policy
+		header_down Location ^/(.*)$ "{{BASE_SLASH}}$1"
 	}
 }

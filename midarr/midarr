@@ -32,7 +32,7 @@ _sync_tree() {
 
 _config() {
 	local default_port db_name db_pass admin_email admin_name admin_password
-	local sibling app prefix port apikey mix_cmd secret
+	local mix_cmd secret wired=0
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	default_port="${service_default_port//[^0-9]/}"
@@ -59,15 +59,19 @@ _config() {
 	zenfw::fs::env::set "${env_file}" "SETUP_ADMIN_EMAIL" "${admin_email}"
 	zenfw::fs::env::set "${env_file}" "SETUP_ADMIN_NAME" "${admin_name}"
 	zenfw::fs::env::set "${env_file}" "SETUP_ADMIN_PASSWORD" "${admin_password}"
-	for sibling in radarr:RADARR sonarr:SONARR; do
-		app="${sibling%%:*}"; prefix="${sibling##*:}"
-		port="$(zenfw::fs::env::get "/home/${username}/.krate/applications/${app}.env" "${prefix}__SERVER__PORT" 2>/dev/null || true)"
-		apikey="$(zenfw::fs::env::get "/home/${username}/.krate/applications/${app}.env" "${prefix}__AUTH__APIKEY" 2>/dev/null || true)"
-		[[ -n "${port}" && -n "${apikey}" ]] || \
-			zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.${app}_port_or_api_key_is_unavailable" "${app_name}")"
-		zenfw::fs::env::set "${env_file}" "${prefix}_BASE_URL" "http://127.0.0.1:${port}"
-		zenfw::fs::env::set "${env_file}" "${prefix}_API_KEY" "${apikey}"
-	done
+	# Manifest require_any: one Radarr or Sonarr family instance is enough.
+	if _wire_sibling RADARR RADARR radarr radarr4k; then
+		wired=1
+	else
+		_unset_sibling RADARR
+	fi
+	if _wire_sibling SONARR SONARR sonarr sonarr4k; then
+		wired=1
+	else
+		_unset_sibling SONARR
+	fi
+	[[ "${wired}" -eq 1 ]] || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.radarr_or_sonarr_sibling_missing" "${app_name}")"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	_secure
 	mix_cmd="export MIX_HOME='/home/${username}/.mix' HEX_HOME='/home/${username}/.hex' MIX_ENV=prod;"
@@ -80,6 +84,41 @@ _config() {
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::generate "${app_name}" false false
 	zenfw::service::manage start "${service_unit}"
+}
+
+_wire_sibling() {
+	local prefix="${1:?}" env_prefix="${2:?}"
+	shift 2
+	local app sibling_env port apikey
+	for app in "$@"; do
+		sibling_env="/home/${username}/.krate/applications/${app}.env"
+		[[ -f "${sibling_env}" ]] || continue
+		port="$(zenfw::fs::env::get "${sibling_env}" "${env_prefix}__SERVER__PORT" 2>/dev/null || true)"
+		apikey="$(zenfw::fs::env::get "${sibling_env}" "${env_prefix}__AUTH__APIKEY" 2>/dev/null || true)"
+		port="${port//[^0-9]/}"
+		[[ -n "${port}" && -n "${apikey}" ]] || continue
+		zenfw::fs::env::set "${env_file}" "${prefix}_BASE_URL" "http://127.0.0.1:${port}"
+		zenfw::fs::env::set "${env_file}" "${prefix}_API_KEY" "${apikey}"
+		return 0
+	done
+	return 1
+}
+
+_unset_sibling() {
+	local prefix="${1:?}"
+	[[ -f "${env_file}" ]] || return 0
+	sed -i -E "/^${prefix}_BASE_URL=/d;/^${prefix}_API_KEY=/d" "${env_file}" || true
+}
+
+_remove() {
+	local db_name="midarr_${username}"
+	# Lifecycle runs _remove before it stops the unit; dropdb fails while
+	# Phoenix still holds a session on the instance database.
+	zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
+	if id -u postgres >/dev/null 2>&1; then
+		su -s /bin/bash postgres -c "dropdb --if-exists '${db_name}'" >/dev/null 2>&1 || true
+	fi
+	rm -rf "/home/${username}/.mix" "/home/${username}/.hex"
 }
 
 _secure() {
@@ -118,6 +157,7 @@ _provision() {
 	[[ -f "${app_js}" ]] && sed -i -e "s|new Socket(\"/socket\"|new Socket(\"${url_base}/socket\"|" \
 		-e "s|new LiveSocket(\"/live\"|new LiveSocket(\"${url_base}/live\"|" "${app_js}"
 	[[ -f "${root_layout}" ]] && sed -i "s|href=\"/|href=\"${url_base}/|g" "${root_layout}"
+	_patch_optional_indexes
 	for f in "${install_dir}/config/"{runtime,dev,prod}.exs; do
 		[[ -f "${f}" ]] && sed -i 's/ip: {0, 0, 0, 0, 0, 0, 0, 0}/ip: {127, 0, 0, 1}/g; s/ip: {0, 0, 0, 0}/ip: {127, 0, 0, 1}/g' "${f}" || true
 	done
@@ -161,4 +201,44 @@ _provision() {
 		"set -euo pipefail; ${mix_cmd} mix deps.compile; mix assets.deploy || true; mix compile" || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.mix_compile_failed" "${app_name}")"
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+}
+
+# SeriesIndex/MoviesIndex call Hackney at boot. A missing sibling leaves the
+# base URL empty and the VM exits before Phoenix listens.
+_patch_optional_indexes() {
+	python3 - "${install_dir}" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+
+def patch(path: Path, env_base: str, env_key: str) -> None:
+    if not path.is_file():
+        return
+    text = path.read_text(encoding="utf-8")
+    needle = f'System.get_env("{env_base}")'
+    if "krate_optional_sibling" in text or needle not in text:
+        return
+    old = f'''  def get(url) do
+    HTTPoison.get("#{{System.get_env("{env_base}")}}/api/v3/#{{url}}", %{{
+      "X-Api-Key" => System.get_env("{env_key}")
+    }})'''
+    new = f'''  def get(url) do
+    # krate_optional_sibling
+    base = System.get_env("{env_base}")
+    key = System.get_env("{env_key}")
+    if base in [nil, ""] or key in [nil, ""] do
+      {{:error, :missing_sibling}}
+    else
+      HTTPoison.get("#{{base}}/api/v3/#{{url}}", %{{
+        "X-Api-Key" => key
+      }})
+    end'''
+    if old not in text:
+        raise SystemExit(f"unexpected get/1 in {path}")
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+patch(root / "lib/media_server/movies_index.ex", "RADARR_BASE_URL", "RADARR_API_KEY")
+patch(root / "lib/media_server/series_index.ex", "SONARR_BASE_URL", "SONARR_API_KEY")
+PY
 }
