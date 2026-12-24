@@ -21,6 +21,9 @@ install:
     data_dir: /home/%i/.config/resilio-sync
     install_dir: /opt/%i/resilio-sync
     temp_dir: /home/%i/.tmp/resilio-sync
+    medias_dir: /home/%i/medias/resilio-sync
+    sync_dir: /home/%i/medias/resilio-sync/sync
+    downloads_dir: /home/%i/medias/resilio-sync/downloads
   executable:
     - /opt/%i/resilio-sync/rslsync
 systemd:

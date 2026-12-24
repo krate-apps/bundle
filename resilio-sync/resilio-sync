@@ -18,12 +18,39 @@ _add() {
 	_config
 }
 
+_media_root() {
+	printf '%s\n' "/home/${username}/medias/resilio-sync"
+}
+
+_prepare_media_dirs() {
+	local root sync_root downloads_dir
+	root="$(_media_root)"
+	sync_root="${root}/sync"
+	downloads_dir="${root}/downloads"
+	mkdir -p "${sync_root}/folders" "${sync_root}/mounted_folders" "${downloads_dir}"
+	# The daemon runs as User=%i; the media root must stay owned by that user.
+	chown "${username}:${username}" "${root}" "${sync_root}" "${downloads_dir}" \
+		"${sync_root}/folders" "${sync_root}/mounted_folders"
+}
+
+_write_version() {
+	local ver="" out=""
+	if [[ -x "${install_dir}/rslsync" ]]; then
+		# rslsync rejects --version (exit 1) but still prints "Resilio Sync X.Y.Z (build)".
+		out="$(zenfw::workspace::user::run "${username}" "${install_dir}" \
+			"'${install_dir}/rslsync' --help" 2>/dev/null || true)"
+		ver="$(printf '%s\n' "${out}" | sed -n 's/.*Resilio Sync[[:space:]]*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
+	fi
+	[[ "${ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || ver=""
+	app::write_version "${ver}" || true
+}
+
 _config() {
 	local default_port sync_port config_file sync_root downloads_dir
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
-	sync_root="/home/${username}/medias/resilio-sync/sync"
-	downloads_dir="/home/${username}/medias/resilio-sync/downloads"
-	mkdir -p "${sync_root}/folders" "${sync_root}/mounted_folders" "${downloads_dir}"
+	_prepare_media_dirs
+	sync_root="$(_media_root)/sync"
+	downloads_dir="$(_media_root)/downloads"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${sync_root}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${downloads_dir}" "${username}" "${username}"
@@ -42,6 +69,7 @@ _config() {
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	[[ -e "${install_dir}/rslsync" ]] && zenfw::permission::exec_exec::set "${install_dir}/rslsync" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
+	_write_version
 	zenfw::service::manage restart "${service_unit}"
 }
 
@@ -50,6 +78,27 @@ _update() {
 	_fetch_binary
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
+}
+
+_remove() {
+	local other=""
+	# Keep the vendor apt source while another instance still uses it.
+	other="$(find /home -mindepth 4 -maxdepth 4 -path '/home/*/.krate/applications/resilio-sync.env' \
+		! -path "/home/${username}/.krate/applications/resilio-sync.env" -print -quit 2>/dev/null || true)"
+	[[ -n "${other}" ]] && return 0
+	rm -f "${_RESILIO_LIST}" "${_RESILIO_KEYRING}"
+	rm -rf /tmp/resilio_dumps
+	# Apt install is only a binary source; drop the vendor package with the last instance.
+	systemctl unmask resilio-sync.service 2>/dev/null || true
+	if dpkg-query -W -f='${Status}' resilio-sync 2>/dev/null | grep -Eq 'ok (installed|config-files)'; then
+		# purge, not remove: apt-get remove leaves conffiles and the vendor data dir.
+		# Wait if another apt process still holds the dpkg lock.
+		DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 purge -y resilio-sync || true
+	fi
+	if ! dpkg-query -W -f='${Status}' resilio-sync 2>/dev/null | grep -q 'install ok installed'; then
+		rm -rf /var/lib/resilio-sync /etc/resilio-sync /run/resilio-sync
+		rm -f /var/lib/apt/lists/linux-packages.resilio.com_resilio-sync_*
+	fi
 }
 
 _fetch_binary() {
@@ -93,6 +142,8 @@ _ensure_apt_repo() {
 	curl -fsSL "${_RESILIO_KEY_URL}" -o "${_RESILIO_KEYRING}" || return 1
 	printf 'deb [arch=amd64 signed-by=%s] https://linux-packages.resilio.com/resilio-sync/deb resilio-sync non-free\n' \
 		"${_RESILIO_KEYRING}" >"${_RESILIO_LIST}"
+	# apt/sqv run unprivileged and must be able to read the keyring and source list.
+	chmod 644 "${_RESILIO_KEYRING}" "${_RESILIO_LIST}"
 	zenfw::dependency::apt::update || return 1
 }
 
