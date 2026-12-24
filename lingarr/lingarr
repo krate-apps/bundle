@@ -97,6 +97,7 @@ _provision() {
 	fi
 	export DOTNET_ROOT="${DOTNET_ROOT:-/usr/share/dotnet}"
 	export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
+	_share_dotnet_sdk
 	zenfw::verify::command dotnet || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.dotnet_missing" "${app_name}")"
 	if [[ -n "${ver}" ]]; then
@@ -128,18 +129,32 @@ _provision() {
 	rm -rf "${src}" "${publish_dir}"
 }
 
+# Official install scripts write a root-only SDK tree; app users must execute it.
+_share_dotnet_sdk() {
+	local root="${DOTNET_ROOT:-/usr/share/dotnet}"
+	[[ -d "${root}" ]] || return 0
+	chmod -R a+rX "${root}"
+}
+
+_dotnet_sdk_ready() {
+	local want="${1:?}" ver major
+	_share_dotnet_sdk
+	if zenfw::verify::command dotnet; then
+		ver="$(dotnet --version 2>/dev/null || true)"
+		major="${ver%%.*}"
+		[[ -n "${major}" && "${major}" =~ ^[0-9]+$ && "${major}" -ge "${want}" ]] && return 0
+	fi
+	return 1
+}
+
 # Ensure a .NET SDK matching channel (lingarr global.json → 10.x). Prefer apt, else install script.
 _ensure_dotnet_sdk() {
-	local channel="${1:-10.0}" want ver major script deb attempt
+	local channel="${1:-10.0}" want script deb attempt
 	want="${channel%%.*}"
 	export DOTNET_ROOT="${DOTNET_ROOT:-/usr/share/dotnet}"
 	export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
 	for attempt in 1 2 3; do
-		if zenfw::verify::command dotnet; then
-			ver="$(dotnet --version 2>/dev/null || true)"
-			major="${ver%%.*}"
-			[[ -n "${major}" && "${major}" =~ ^[0-9]+$ && "${major}" -ge "${want}" ]] && return 0
-		fi
+		_dotnet_sdk_ready "${want}" && return 0
 		case "${attempt}" in
 		1)
 			zenfw::dependency::apt::install_inline "dotnet-sdk-${channel}" || \
@@ -168,10 +183,6 @@ _ensure_dotnet_sdk() {
 			;;
 		esac
 	done
-	if zenfw::verify::command dotnet; then
-		ver="$(dotnet --version 2>/dev/null || true)"
-		major="${ver%%.*}"
-		[[ -n "${major}" && "${major}" =~ ^[0-9]+$ && "${major}" -ge "${want}" ]] && return 0
-	fi
+	_dotnet_sdk_ready "${want}" && return 0
 	zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.dotnet_still_missing_after_install_script" "${app_name}")"
 }
