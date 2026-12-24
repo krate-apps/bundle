@@ -10,14 +10,16 @@ _add() {
 	zenfw::workspace::uv::install
 	rm -rf "${install_dir:?}" 2>/dev/null || true
 	mkdir -p "${install_dir}"
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" true
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
+	_write_version
+	_write_config
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
 
-_config() {
+_write_config() {
 	local default_port config_file http_root timezone
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
@@ -63,15 +65,29 @@ EOF
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
+}
+
+_config() {
+	local default_port http_root url
+	_write_config
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
+	default_port="${service_default_port//[^0-9]/}"
+	http_root="${url_base}"
+	[[ "${http_root}" == */ ]] || http_root="${http_root}/"
+	[[ "${http_root}" == /* ]] || http_root="/${http_root}"
+	url="http://127.0.0.1:${default_port}${http_root}"
+	zenfw::request::wait::ping "${url}" 60 1000 true || true
+	# Headphones writes VERSION=0 on first start; restamp the package version after.
+	_write_version
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
 	rm -rf "${install_dir:?}"/* "${install_dir:?}"/.[!.]* 2>/dev/null || true
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" true
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
+	_write_version
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
@@ -90,3 +106,16 @@ _provision_runtime() {
 }
 
 # File probe on Headphones.py returns the shebang, not a version.
+# The running app also writes VERSION=0 into the data dir.
+_write_version() {
+	local ver=""
+	if [[ -d "${install_dir}/.git" ]]; then
+		ver="$(git -C "${install_dir}" -c "safe.directory=${install_dir}" describe --tags --abbrev=0 2>/dev/null || true)"
+	fi
+	if [[ -z "${ver}" ]]; then
+		ver="$(zenfw::git::release::detect_version "" "" "${app_repo:-}" "false" || true)"
+	fi
+	ver="$(app::release::normalize_version "${ver}" || true)"
+	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+ ]] || ver=""
+	[[ -n "${ver}" ]] && app::write_version "${ver}" || true
+}
