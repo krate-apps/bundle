@@ -13,6 +13,7 @@ install:
   release:
     branches:
       main: release
+      beta: prerelease
   layout:
     backup_dir: /home/%i/.krate/backups/scraparr
     data_dir: /home/%i/.config/scraparr
@@ -27,6 +28,8 @@ systemd:
     Restart: on-failure
     RestartSec: "10"
     WorkingDirectory: /opt/%i/scraparr
+    # Upstream reads /scraparr/config/config.yaml; bind the instance config there.
+    BindPaths: /home/%i/.config/scraparr:/scraparr/config
   environment:
     file:
       path: /home/%i/.krate/applications/scraparr.env
