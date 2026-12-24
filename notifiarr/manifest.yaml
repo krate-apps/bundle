@@ -20,6 +20,7 @@ install:
       beta: prerelease
   executable:
     - /opt/%i/notifiarr/notifiarr
+    - /opt/%i/notifiarr/notifiarr.bin
 systemd:
   unit:
     TimeoutStopSec: 20
@@ -57,6 +58,10 @@ files:
     - /opt/%i/notifiarr/notifiarr
 autogen:
   - default_port
+version:
+  probes:
+    - type: file
+      path: "{data_dir}/VERSION"
 security:
   network: true
   filesystem:
