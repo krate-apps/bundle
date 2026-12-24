@@ -8,11 +8,12 @@ dependencies:
     common:
       packages: >-
         git build-essential cmake ninja-build libssl-dev libicu-dev pkg-config zlib1g-dev
-        ca-certificates
+        ca-certificates libsasl2-dev libargon2-dev gettext libboost-locale-dev
 install:
   release:
     branches:
-      main: master
+      main: 1.10.x
+      beta: master
   layout:
     backup_dir: /home/%i/.krate/backups/znc
     data_dir: /home/%i/.config/znc

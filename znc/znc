@@ -3,7 +3,7 @@
 [[ -n "${KRATE_HANDLER_CONTEXT_FILE:-}" && -f "${KRATE_HANDLER_CONTEXT_FILE}" ]] && . "${KRATE_HANDLER_CONTEXT_FILE}"
 # @file applications/community/znc/znc
 # @project KRATE
-# @description ZNC — git master cmake build; per-user datadir + webadmin listener on loopback + Caddy.
+# @description ZNC — git clone cmake build; per-user datadir + webadmin listener on loopback + Caddy.
 set -euo pipefail
 
 _add() {
@@ -34,6 +34,7 @@ _config() {
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	zenfw::permission::private::set "${conf_file}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
+	_write_version
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
 }
@@ -54,7 +55,7 @@ _fetch_and_build() {
 	build="${work}/build"
 	rm -rf "${src}" "${build}" "${install_dir:?}"
 	mkdir -p "${src}" "${install_dir}"
-	zenfw::git::clone "${app_repo}" "${src}" "$(app::update_branch)"
+	zenfw::git::clone "${app_repo}" "${src}" "$(app::update_branch)" true
 	zenfw::workspace::cmake::install "${src}" "${install_dir}" "" "${build}" || {
 		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.cmake_install_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
 		return 1
@@ -64,13 +65,30 @@ _fetch_and_build() {
 		return 1
 	}
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	_write_version
 	rm -rf "${src}" "${build}"
+}
+
+_write_version() {
+	local ver="" out="" tok=""
+	[[ -x "${install_dir}/bin/znc" ]] || return 0
+	# Parse in-process: a pipeline into awk/head trips pipefail with SIGPIPE (exit 141).
+	out="$("${install_dir}/bin/znc" --version 2>&1 || true)"
+	for tok in ${out}; do
+		if [[ "${tok}" =~ ^v?[0-9]+\.[0-9] ]]; then
+			ver="${tok#v}"
+			break
+		fi
+	done
+	[[ -n "${ver}" ]] && app::write_version "${ver}" || true
 }
 
 _write_initial_conf() {
 	local conf_file="${1:?}" port="${2:?}" uri_prefix="${3:?}"
 	local salt pass_line digest
-	salt="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 20)"
+	# Read a bounded urandom sample first: piping tr into head trips pipefail (exit 141).
+	salt="$(dd if=/dev/urandom bs=64 count=1 2>/dev/null | LC_ALL=C tr -dc 'A-Za-z0-9')"
+	salt="${salt:0:20}"
 	digest="$(printf '%s' "${user_password}${salt}" | openssl dgst -sha256 -hex | awk '{print $NF}')"
 	pass_line="sha256#${digest}#${salt}#"
 	cat >"${conf_file}" <<EOF

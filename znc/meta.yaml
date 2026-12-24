@@ -9,4 +9,11 @@ links:
 tier: pro
 category: network
 install_mode: local
+autocomplete_options:
+  - -b
 ui_options:
+  branches:
+    options:
+      - main
+      - beta
+    label: app.branch
