@@ -18,7 +18,7 @@ install:
     install_dir: /opt/%i/seerr
     temp_dir: /home/%i/.tmp/seerr
   executable:
-    - /usr/local/bin/pnpm
+    - /home/%i/.local/share/pnpm/bin/node
 systemd:
   unit:
     TimeoutStopSec: 60
@@ -35,7 +35,7 @@ systemd:
         NODE_ENV: production
         CYPRESS_INSTALL_BINARY: "0"
         PNPM_HOME: /home/%i/.local/share/pnpm
-        PATH: /home/%i/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin
+        PATH: /home/%i/.local/share/pnpm/bin:/home/%i/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin
   exec:
     pre:
       - /bin/mkdir
@@ -45,9 +45,7 @@ systemd:
       - /home/%i/.config/seerr/config/db
       - /home/%i/.config/seerr/config/logs
     start:
-      - /usr/local/bin/pnpm
-      - exec
-      - node
+      - /home/%i/.local/share/pnpm/bin/node
       - dist/index.js
 files:
   service: /etc/systemd/system/seerr@.service
@@ -58,7 +56,7 @@ files:
   proxy:
     - /etc/caddy/softwares/%i.seerr.caddy
   binary:
-    - /usr/local/bin/pnpm
+    - /home/%i/.local/share/pnpm/bin/node
 autogen:
   - default_port
 security:
