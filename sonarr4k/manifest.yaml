@@ -6,7 +6,7 @@ runtime:
 dependencies:
   apt:
     common:
-      packages: ca-certificates-mono mediainfo sqlite3
+      packages: mediainfo sqlite3
 install:
   layout:
     backup_dir: /home/%i/.krate/backups/sonarr4k
