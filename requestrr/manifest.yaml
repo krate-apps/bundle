@@ -17,6 +17,7 @@ install:
     asset: linux-x64.tar.gz
     branches:
       main: release
+      beta: prerelease
   executable:
     - /opt/%i/requestrr/Requestrr.WebApi
 systemd:
