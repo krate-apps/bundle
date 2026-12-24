@@ -11,6 +11,10 @@ dependencies:
     common:
       packages: git curl ca-certificates
 install:
+  release:
+    branches:
+      main: release
+      beta: prerelease
   layout:
     backup_dir: /home/%i/.krate/backups/magazarr
     data_dir: /home/%i/.config/magazarr

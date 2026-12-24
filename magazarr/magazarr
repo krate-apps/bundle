@@ -48,6 +48,20 @@ _update() {
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
+# uv keeps Magazarr wheels in the shared account cache after the venv is gone.
+_remove() {
+	_purge_uv_named "/home/${username}/.cache/uv"
+	_purge_uv_named "/home/${username}/.local/share/uv"
+}
+
+_purge_uv_named() {
+	local root="${1:?}" path
+	[[ -d "${root}" ]] || return 0
+	while IFS= read -r -d '' path; do
+		rm -rf "${path}"
+	done < <(find "${root}" -iname '*magazarr*' -print0 2>/dev/null || true)
+}
+
 _provision_runtime() {
 	printf '3.12\n' >"${install_dir}/.python-version"
 	if [[ -f "${install_dir}/uv.lock" ]]; then
