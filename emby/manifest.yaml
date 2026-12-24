@@ -6,7 +6,7 @@ runtime:
 dependencies:
   apt:
     common:
-      packages: dpkg libfontconfig1 libfreetype6 curl ca-certificates
+      packages: curl ca-certificates
 install:
   layout:
     install_dir: /opt/%i/emby
