@@ -65,6 +65,30 @@ EOF
 	[[ -e "${install_dir}/node_modules/thelounge/index.js" ]] && zenfw::permission::exec_exec::set "${install_dir}/node_modules/thelounge/index.js" "${username}" "${username}"
 	[[ -e "$(_node)" ]] && zenfw::permission::exec_exec::set "$(_node)" "${username}" "${username}"
 	zenfw::service::manage restart "${service_unit}"
+	_wait_ui "${default_port}"
+}
+
+_wait_ui() {
+	local default_port="${1:?}" url
+	url="http://127.0.0.1:${default_port}/"
+	zenfw::request::wait::ping "${url}" 60 1000 false || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.thelounge.web_ui_did_not_become_ready" "${app_name}")"
+}
+
+_write_version() {
+	local ver=""
+	if [[ -f "${install_dir}/node_modules/thelounge/package.json" ]]; then
+		ver="$(python3 - "${install_dir}/node_modules/thelounge/package.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+print(str(data.get("version") or "").strip())
+PY
+)"
+	fi
+	app::write_version "${ver}" || true
 }
 
 _update() {
@@ -166,4 +190,5 @@ _provision() {
 	[[ -d "${install_dir}/node_modules/.bin" ]] && zenfw::permission::exec_exec::set "${install_dir}/node_modules/.bin" "${username}" "${username}"
 	[[ -e "${install_dir}/node_modules/thelounge/index.js" ]] && zenfw::permission::exec_exec::set "${install_dir}/node_modules/thelounge/index.js" "${username}" "${username}"
 	[[ -e "$(_node)" ]] && zenfw::permission::exec_exec::set "$(_node)" "${username}" "${username}"
+	_write_version
 }
