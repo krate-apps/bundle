@@ -6,7 +6,7 @@
 # @description Stremio streaming server — zenfw release channel + dl.strem.io server.js + Node/ffmpeg.
 set -euo pipefail
 
-readonly _NODE_VERSION="20.19.0"
+readonly _NODE_VERSION="22.19.0"
 
 _node() { printf '%s' "/home/${username}/.local/share/pnpm/bin/node"; }
 
@@ -36,6 +36,14 @@ _config() {
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::generate "${app_name}" false false
 	zenfw::service::manage restart "${service_unit}"
+	_wait_ui "${default_port}"
+}
+
+_wait_ui() {
+	local default_port="${1:?}" url
+	url="http://127.0.0.1:${default_port}/"
+	zenfw::request::wait::ping "${url}" 60 1000 false || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.stremio.web_ui_did_not_become_ready" "${app_name}")"
 }
 
 _update() {
@@ -120,6 +128,8 @@ _patch_server() {
 	sed -i 's/createServer(app)), port = 11470;/createServer(app)), port = Number(process.env.SERVER_PORT || process.env.PORT || 11470);/' \
 		"${server_js}"
 	# Drop the 11470–11474 bump and force loopback (first matching listen/error block only).
-	perl -i -0pe 's/server\.listen\(port\), server\.on\("error", \(function\(err\) \{\s*port\+\+ < 11474 \? \(console\.warn\(err\), server\.listen\(port\)\) : console\.error\(err\);\s*\}\)/server.listen(port, "127.0.0.1"), server.on("error", (function(err) {\n            console.error(err);\n        }))/s' \
+	# Keep the original closing paren count: the listen/error block ends with `})`, not `}))`.
+	perl -i -0pe 's/server\.listen\(port\), server\.on\("error", \(function\(err\) \{\s*port\+\+ < 11474 \? \(console\.warn\(err\), server\.listen\(port\)\) : console\.error\(err\);\s*\}\)/server.listen(port, "127.0.0.1"), server.on("error", (function(err) {\n            console.error(err);\n        })/s' \
 		"${server_js}"
+	"$(_node)" --check "${server_js}"
 }
