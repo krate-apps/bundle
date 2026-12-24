@@ -8,6 +8,10 @@ dependencies:
     common:
       packages: git curl ca-certificates python3 build-essential unrar
 install:
+  release:
+    branches:
+      main: release
+      beta: python3-dev
   layout:
     backup_dir: /home/%i/.krate/backups/mylar3
     data_dir: /home/%i/.config/mylar3
@@ -66,6 +70,10 @@ files:
     - /opt/%i/mylar3/.venv/bin/python
 autogen:
   - default_port
+version:
+  probes:
+    - type: file
+      path: "{data_dir}/VERSION"
 security:
   network: true
   filesystem:

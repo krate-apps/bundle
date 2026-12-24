@@ -8,11 +8,9 @@ set -euo pipefail
 
 _add() {
 	zenfw::workspace::uv::install
-	rm -rf "${install_dir:?}" 2>/dev/null || true
-	mkdir -p "${install_dir}"
-	app::release::get "${install_dir}" "${app_repo}" source
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	_fetch_source
 	_provision_runtime
+	_write_version
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
@@ -55,20 +53,32 @@ EOF
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
+	_wait_ui "${default_port}" "${http_root}"
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	rm -rf "${install_dir:?}"/* "${install_dir:?}"/.[!.]* 2>/dev/null || true
-	app::release::get "${install_dir}" "${app_repo}" source
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	_fetch_source
 	_provision_runtime
+	_write_version
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
+_fetch_source() {
+	rm -rf "${install_dir:?}" 2>/dev/null || true
+	mkdir -p "${install_dir}"
+	if [[ "$(app::update_branch)" == "release" ]]; then
+		app::release::get "${install_dir}" "${app_repo}" source
+	else
+		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+	fi
+	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+}
+
 _provision_runtime() {
 	printf '3.12\n' >"${install_dir}/.python-version"
+	_drop_vendored_pip_packages
 	_patch_base_path
 	[[ -f "${install_dir}/requirements.txt" ]] || {
 		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.requirements_txt_missing_in" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
@@ -80,6 +90,58 @@ _provision_runtime() {
 	test -f "${install_dir}/Mylar.py"
 	test -x "${install_dir}/.venv/bin/python"
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
+}
+
+# Mylar.py prepends lib/ to sys.path. Vendored copies of pip packages then
+# hide the venv and, on Python 3.12, fail because distutils is gone.
+# Keep copies that Mylar still imports as lib.<name>, such as rarfile.
+_drop_vendored_pip_packages() {
+	local req pkg
+	req="${install_dir}/requirements.txt"
+	[[ -f "${req}" && -d "${install_dir}/lib" ]] || return 0
+	while IFS= read -r pkg; do
+		[[ -n "${pkg}" ]] || continue
+		pkg="${pkg%%[*}"
+		pkg="${pkg%%[<>=!]*}"
+		pkg="${pkg// /}"
+		pkg="${pkg,,}"
+		pkg="${pkg//-/_}"
+		if grep -Rqs --include='*.py' \
+			-e "from lib.${pkg} " \
+			-e "from lib.${pkg}." \
+			-e "import lib.${pkg}" \
+			"${install_dir}"; then
+			continue
+		fi
+		if [[ -d "${install_dir}/lib/${pkg}" ]]; then
+			rm -rf "${install_dir}/lib/${pkg}"
+		fi
+		if [[ -f "${install_dir}/lib/${pkg}.py" ]]; then
+			rm -f "${install_dir}/lib/${pkg}.py"
+		fi
+	done < <(grep -Ev '^[[:space:]]*(#|$)' "${req}" || true)
+	return 0
+}
+
+# Source trees contain GPL headers that say "version 3"; ask GitHub for the tag.
+_write_version() {
+	local ver=""
+	if [[ -d "${install_dir}/.git" ]]; then
+		ver="$(git -C "${install_dir}" describe --tags --abbrev=0 2>/dev/null || true)"
+	fi
+	if [[ -z "${ver}" ]]; then
+		ver="$(zenfw::git::release::detect_version "" "" "${app_repo:-}" "false" || true)"
+	fi
+	ver="$(app::release::normalize_version "${ver}" || true)"
+	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+ ]] || ver=""
+	app::write_version "${ver}" || true
+}
+
+_wait_ui() {
+	local default_port="${1:?}" http_root="${2:-}" url
+	url="http://127.0.0.1:${default_port}${http_root}/"
+	zenfw::request::wait::ping "${url}" 90 1000 false || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.mylar3.web_ui_did_not_become_ready" "${app_name}")"
 }
 
 _patch_base_path() {
