@@ -10,11 +10,13 @@ _add() {
 	zenfw::dependency::apt::install_inline "curl ca-certificates build-essential pkg-config" || true
 	_ensure_rustup
 	_cargo_install
+	# Write the TOML config before the unit starts; the daemon exits if it is missing.
+	_write_config
 	zenfw::service::generate "${app_name}" true false
-	_config
+	zenfw::service::manage restart "${service_unit}"
 }
 
-_config() {
+_write_config() {
 	local config_file
 	mkdir -p "${data_dir}/log" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
@@ -43,6 +45,10 @@ EOF
 	[[ -f "${env_file}" ]] || : >"${env_file}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
+}
+
+_config() {
+	_write_config
 	zenfw::service::manage restart "${service_unit}"
 }
 
@@ -64,7 +70,11 @@ _ensure_rustup() {
 	zenfw::permission::read_exec::set "${cargo_home}" "${username}" "${username}" || true
 	zenfw::permission::read_exec::set "${rustup_home}" "${username}" "${username}" || true
 	zenfw::permission::read_exec::set "${home}/.tmp" "${username}" "${username}" || true
-	zenfw::workspace::cargo::ensure "${username}" && return 0
+	_restore_rust_exec
+	zenfw::workspace::cargo::ensure "${username}" && {
+		_restore_rust_exec
+		return 0
+	}
 	# Prefetcharr needs Rust 1.88+ (edition 2024); distro cargo is too old.
 	init="${home}/.tmp/rustup-init.sh"
 	curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o "${init}" || {
@@ -73,10 +83,11 @@ _ensure_rustup() {
 	}
 	zenfw::permission::exec_exec::set "${init}" "${username}" "${username}"
 	zenfw::workspace::user::run "${username}" "${home}" \
-		"export CARGO_HOME='${cargo_home}' RUSTUP_HOME='${rustup_home}' TMPDIR='${home}/.tmp' PATH='${cargo_home}/bin:\$PATH'; \
-		sh '${init}' -y --default-toolchain stable --no-modify-path; \
+		"export CARGO_HOME='${cargo_home}' RUSTUP_HOME='${rustup_home}' TMPDIR='${home}/.tmp' PATH='${cargo_home}/bin:/usr/local/bin:/usr/bin:/bin'; \
+		/bin/sh '${init}' -y --default-toolchain stable --no-modify-path; \
 		command -v rustup >/dev/null && rustup default stable; true" || true
 	rm -f "${init}"
+	_restore_rust_exec
 	[[ -x "${cargo_home}/bin/cargo" ]] && return 0
 	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.prefetcharr.cargo_rustup_ensure_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
 	return 1
@@ -84,11 +95,14 @@ _ensure_rustup() {
 
 _cargo_install() {
 	local repo branch
-	repo="${app_repo:-https://github.com/p-hueber/prefetcharr}"
-	[[ "${repo}" == http* ]] || repo="https://github.com/${repo}"
+	repo="${app_repo:-p-hueber/prefetcharr}"
+	repo="${repo#https://github.com/}"
+	repo="${repo#http://github.com/}"
+	repo="${repo%.git}"
 	branch="$(app::update_branch)"
 	mkdir -p "${install_dir}"
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	_restore_rust_exec
 	if zenfw::workspace::cargo::install_git "${username}" "${repo}" "${install_dir}" "${branch}"; then
 		:
 	else
@@ -102,7 +116,7 @@ _cargo_install() {
 		zenfw::git::clone "${repo}" "${src}" "$(app::update_branch)"
 		zenfw::permission::read_exec::set "${src}" "${username}" "${username}"
 		zenfw::workspace::user::run "${username}" "${src}" \
-			"export PATH='${path_prefix}:\$PATH' CARGO_HOME='/home/${username}/.cargo' RUSTUP_HOME='/home/${username}/.rustup'; \
+			"export PATH='${path_prefix}:/usr/local/bin:/usr/bin:/bin:\$PATH' CARGO_HOME='/home/${username}/.cargo' RUSTUP_HOME='/home/${username}/.rustup'; \
 			'${cargo_bin}' build --release" || {
 			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.prefetcharr.cargo_build_release_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
 			return 1
@@ -114,13 +128,37 @@ _cargo_install() {
 		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.prefetcharr.binary_missing_at_bin_prefetcharr" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
 		return 1
 	}
-	# Prefer Cargo.toml version when we just built from source (CLI --version is the primary probe).
-	if [[ -f "${src:-}/Cargo.toml" ]]; then
-		local cargo_ver
-		cargo_ver="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "${src}/Cargo.toml" | head -n1 || true)"
-		[[ -n "${cargo_ver}" ]] && app::version::set "${cargo_ver}"
-	fi
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	# read_exec strips +x; the daemon and version probe need the cargo binary.
+	[[ -e "${install_dir}/bin/prefetcharr" ]] && \
+		zenfw::permission::exec_exec::set "${install_dir}/bin/prefetcharr" "${username}" "${username}"
+	# GitHub release tags can lag the cargo branch install. Stamp the binary.
+	_stamp_binary_version
+}
+
+_stamp_binary_version() {
+	local ver=""
+	ver="$("${install_dir}/bin/prefetcharr" --version 2>/dev/null | sed -n 's/.*prefetcharr[[:space:]]*v\?\([0-9][0-9.]*\).*/\1/p' | head -n 1 || true)"
+	[[ -n "${ver}" ]] && app::version::set "${ver}"
+}
+
+# read_exec recursively forces files to 644, which leaves rustup's cargo/rustc
+# proxies and the bundled rust-lld wrappers unable to run.
+_restore_rust_exec() {
+	local home cargo_home rustup_home toolchain_bin
+	home="/home/${username}"
+	cargo_home="${home}/.cargo"
+	rustup_home="${home}/.rustup"
+	[[ -d "${cargo_home}/bin" ]] && \
+		zenfw::permission::exec_exec::set "${cargo_home}/bin" "${username}" "${username}" || true
+	if [[ -d "${rustup_home}/toolchains" ]]; then
+		for toolchain_bin in "${rustup_home}/toolchains/"*/bin \
+			"${rustup_home}/toolchains/"*/lib/rustlib/*/bin \
+			"${rustup_home}/toolchains/"*/lib/rustlib/*/bin/gcc-ld; do
+			[[ -d "${toolchain_bin}" ]] || continue
+			zenfw::permission::exec_exec::set "${toolchain_bin}" "${username}" "${username}" || true
+		done
+	fi
 }
 
 # Best-effort: fill Sonarr / Jellyfin API keys from sibling KRATE env files.
