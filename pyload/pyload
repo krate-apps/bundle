@@ -86,13 +86,15 @@ _patch_login_assets() {
 	}
 	if grep -Fq 'if filename != "login.html" and not is_authenticated():' "${blueprint}"; then
 		sed -i \
-			's/if filename != "login.html" and not is_authenticated():/if filename not in ("login.html", "js\/base.js") and not is_authenticated():/' \
+			's/if filename != "login.html" and not is_authenticated():/if filename not in ["login.html", "js\/base.js"] and not is_authenticated():/' \
 			"${blueprint}"
 	fi
-	grep -Fq 'if filename not in ("login.html", "js/base.js") and not is_authenticated():' "${blueprint}" || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.pyload.unable_to_allow_login_page_assets" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
-	}
+	if grep -Fq 'if filename not in ["login.html", "js/base.js"] and not is_authenticated():' "${blueprint}" \
+		|| grep -Fq 'if filename not in ("login.html", "js/base.js") and not is_authenticated():' "${blueprint}"; then
+		return 0
+	fi
+	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.pyload.unable_to_allow_login_page_assets" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+	return 1
 }
 
 _provision_user() {
