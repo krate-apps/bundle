@@ -3,14 +3,14 @@
 [[ -n "${KRATE_HANDLER_CONTEXT_FILE:-}" && -f "${KRATE_HANDLER_CONTEXT_FILE}" ]] && . "${KRATE_HANDLER_CONTEXT_FILE}"
 # @file applications/community/unmanic/unmanic
 # @project KRATE
-# @description Unmanic — uv venv + PyPI wheel (clone for source); web UI on loopback + Caddy.
+# @description Unmanic — uv venv + PyPI wheel on main, cloned staging on beta; web UI on loopback + Caddy.
 set -euo pipefail
 
 _add() {
 	zenfw::workspace::uv::install
 	rm -rf "${install_dir:?}" 2>/dev/null || true
 	mkdir -p "${install_dir}"
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" true
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
 	zenfw::service::generate "${app_name}" false false
@@ -35,6 +35,7 @@ _config() {
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
+	_stamp_version
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
 }
@@ -42,32 +43,106 @@ _config() {
 _update() {
 	zenfw::service::manage stop "${service_unit}"
 	rm -rf "${install_dir:?}"/* "${install_dir:?}"/.[!.]* 2>/dev/null || true
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" true
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
-# Isolated `uv pip install .` / git+ sees version UNKNOWN (setuptools) and times out (143).
-# Create the venv as the instance user; install the PyPI wheel (valid version + frontend).
+# Main installs the latest PyPI wheel (built frontend + stable version).
+# Beta installs the cloned staging tree so the running code matches the channel.
 _provision_runtime() {
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	if [[ "${is_prerelease:-false}" == "true" ]]; then
+		_provision_cloned_source
+	else
+		_provision_pypi_wheel
+	fi
+	test -x "${install_dir}/.venv/bin/unmanic"
+	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
+}
+
+_provision_pypi_wheel() {
 	zenfw::workspace::user::run "${username}" "${install_dir}" \
-		"uv venv --clear .venv && { [[ -f requirements.txt ]] && uv pip install -r requirements.txt; true; } && uv pip install --upgrade unmanic" || {
+		"UV_PYTHON=3.13 uv venv --clear --python 3.13 .venv && { [[ -f requirements.txt ]] && uv pip install -r requirements.txt; true; } && uv pip install --upgrade unmanic" || {
 		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.unmanic.pypi_wheel_failed_wrapping_cloned_source" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
 		_patch_source_version
 		if [[ ! -x "${install_dir}/.venv/bin/python" ]]; then
 			zenfw::workspace::user::run "${username}" "${install_dir}" \
-				"uv venv --clear .venv && { [[ -f requirements.txt ]] && uv pip install -r requirements.txt; true; }" || {
+				"UV_PYTHON=3.13 uv venv --clear --python 3.13 .venv && { [[ -f requirements.txt ]] && uv pip install -r requirements.txt; true; }" || {
 				printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.unmanic.uv_venv_requirements_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
 				return 1
 			}
 		fi
 		_write_wrapper
 	}
-	test -x "${install_dir}/.venv/bin/unmanic"
-	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
+}
+
+_provision_cloned_source() {
+	_ensure_frontend_submodule
+	_ensure_git_history
+	_ensure_npm
+	_ensure_node
+	# setup.py rebuilds the frontend during the wheel build, so npm and node must be on PATH.
+	zenfw::workspace::user::run "${username}" "${install_dir}" \
+		"export PNPM_HOME=\"/home/${username}/.local/share/pnpm\" && export PATH=\"\${PNPM_HOME}/bin:\${PNPM_HOME}:\${PATH}\" && UV_PYTHON=3.13 uv venv --clear --python 3.13 .venv && { [[ -f requirements.txt ]] && uv pip install -r requirements.txt; true; } && uv pip install --upgrade ." || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.unmanic.cloned_source_install_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	}
+}
+
+_ensure_frontend_submodule() {
+	local marker="${install_dir}/unmanic/webserver/frontend/package.json"
+	[[ -f "${marker}" ]] && return 0
+	zenfw::workspace::user::run "${username}" "${install_dir}" \
+		"git submodule update --init --recursive" || true
+	if [[ ! -f "${marker}" ]]; then
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.unmanic.frontend_submodule_missing" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	fi
+}
+
+# Shallow clones omit tags and history; setup.py runs git describe to stamp the version.
+_ensure_git_history() {
+	zenfw::workspace::user::run "${username}" "${install_dir}" \
+		'if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then git fetch --unshallow --tags --force; else git fetch --tags --force; fi && git describe --tags --abbrev=0' || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.unmanic.git_history_missing" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	}
+}
+
+# pnpm's Node runtime ships without npm; pin npm 10 for Node 22.19.
+_ensure_npm() {
+	zenfw::workspace::user::run "${username}" "${install_dir}" \
+		"export PNPM_HOME=\"/home/${username}/.local/share/pnpm\" && export PATH=\"\${PNPM_HOME}/bin:\${PNPM_HOME}:\${PATH}\" && pnpm add -g npm@10" || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.unmanic.frontend_build_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	}
+}
+
+_ensure_node() {
+	local web="${install_dir}/unmanic/webserver"
+	cat > "${web}/.npmrc" <<'EOF'
+engine-strict=false
+use-node-version=22.19.0
+manage-package-manager-versions=true
+EOF
+	zenfw::permission::read_exec::set "${web}/.npmrc" "${username}" "${username}"
+	zenfw::workspace::pnpm::prepare "${username}"
+	zenfw::workspace::pnpm::node "${web}" "${username}"
+}
+
+_stamp_version() {
+	local ver=""
+	if [[ -x "${install_dir}/.venv/bin/python" ]]; then
+		ver="$("${install_dir}/.venv/bin/python" -c 'import importlib.metadata as m; print(m.version("unmanic"))' 2>/dev/null || true)"
+	fi
+	if [[ -z "${ver}" && -x "${install_dir}/.venv/bin/unmanic" ]]; then
+		ver="$("${install_dir}/.venv/bin/unmanic" --version 2>/dev/null | awk '{print $NF; exit}' || true)"
+	fi
+	ver="${ver#unmanic }"
+	[[ -n "${ver}" ]] && app::write_version "${ver}" || true
 }
 
 _patch_source_version() {

@@ -22,6 +22,7 @@ install:
     install_dir: /opt/%i/unmanic
     temp_dir: /home/%i/.tmp/unmanic
   executable:
+    - /usr/local/bin/pnpm
     - /opt/%i/unmanic/.venv/bin/unmanic
 systemd:
   unit:
@@ -84,8 +85,11 @@ security:
       - /home/%i/.tmp/unmanic
       - /home/%i/.cache/uv
       - /home/%i/.local/share/uv
+      - /home/%i/.local/share/pnpm
+      - /home/%i/.cache
       - /home/%i/.krate/backups/unmanic
       - /home/%i/.krate/applications
       - /opt/%i/unmanic/.venv
+      - /opt/%i/unmanic/unmanic/webserver
     read_only:
       - /opt/%i/unmanic
