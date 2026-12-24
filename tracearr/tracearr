@@ -54,8 +54,10 @@ _config() {
 	zenfw::permission::exec_exec::set "${install_dir}/node_modules" "${username}" "${username}" || true
 	zenfw::permission::exec_exec::set "${install_dir}/apps/server/dist" "${username}" "${username}" || true
 	[[ -e "/home/${username}/.local/share/pnpm/bin/node" ]] && zenfw::permission::exec_exec::set "/home/${username}/.local/share/pnpm/bin/node" "${username}" "${username}"
-	zenfw::workspace::user::run "${username}" "${install_dir}" \
-		"export PNPM_HOME=/home/${username}/.local/share/pnpm PATH=\"\${PNPM_HOME}/bin:\${PNPM_HOME}:\$PATH\" $(grep -E '^(DATABASE_URL|REDIS_URL|JWT_SECRET|COOKIE_SECRET)=' "${env_file}" | tr '\n' ' '); pnpm --filter @tracearr/server db:migrate" || true
+	if ! zenfw::workspace::user::run "${username}" "${install_dir}" \
+		"export PNPM_HOME=/home/${username}/.local/share/pnpm PATH=\"/home/${username}/.local/share/pnpm/bin:/home/${username}/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin\" $(grep -E '^(DATABASE_URL|REDIS_URL|JWT_SECRET|COOKIE_SECRET)=' "${env_file}" | tr '\n' ' '); pnpm --filter @tracearr/server db:migrate"; then
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.tracearr.database_migration_failed" "${app_name}")"
+	fi
 	zenfw::service::manage restart "${service_unit}"
 }
 
@@ -69,29 +71,82 @@ _update() {
 _ensure_db() {
 	local db_name="${1:?}" major preload
 	zenfw::service::manage start redis-server 2>/dev/null || zenfw::service::manage start redis 2>/dev/null || true
-	zenfw::service::manage start postgresql || true
+	_start_postgresql
 	id -u postgres >/dev/null 2>&1 || return 0
 	su -s /bin/bash postgres -c "psql -tAc \"SELECT 1 FROM pg_roles WHERE rolname='${username}'\"" 2>/dev/null | grep -q 1 || \
 		su -s /bin/bash postgres -c "createuser -s '${username}'" 2>/dev/null || true
 	su -s /bin/bash postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='${db_name}'\"" 2>/dev/null | grep -q 1 || \
 		su -s /bin/bash postgres -c "createdb -O '${username}' '${db_name}'" 2>/dev/null || true
 	su -s /bin/bash postgres -c "psql -d '${db_name}' -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm'" >/dev/null 2>&1 || true
-	su -s /bin/bash postgres -c "psql -d '${db_name}' -tAc \"SELECT 1 FROM pg_extension WHERE extname='timescaledb'\"" 2>/dev/null | grep -q 1 && return 0
-	major="$(su -s /bin/bash postgres -c "psql -tAc \"SHOW server_version\"" 2>/dev/null | awk '{print $1}')"
+	if su -s /bin/bash postgres -c "psql -d '${db_name}' -tAc \"SELECT 1 FROM pg_extension WHERE extname='timescaledb'\"" 2>/dev/null | grep -q 1; then
+		return 0
+	fi
+	major="$(su -s /bin/bash postgres -c "psql -tAc \"SHOW server_version\"" 2>/dev/null | awk '{print $1}' || true)"
 	major="${major%%.*}"
-	[[ "${major}" =~ ^[0-9]+$ ]] || return 0
+	[[ "${major}" =~ ^[0-9]+$ ]] || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.tracearr.postgresql_unavailable" "${app_name}")"
 	zenfw::dependency::apt::add_source timescaledb || true
 	zenfw::dependency::apt::update || true
 	zenfw::dependency::apt::install_inline "timescaledb-2-postgresql-${major}" || true
-	preload="$(su -s /bin/bash postgres -c "psql -tAc \"SHOW shared_preload_libraries\"" 2>/dev/null | tr -d '[:space:]')"
+	preload="$(su -s /bin/bash postgres -c "psql -tAc \"SHOW shared_preload_libraries\"" 2>/dev/null | tr -d '[:space:]' || true)"
 	if [[ ",${preload}," != *",timescaledb,"* ]]; then
 		[[ -n "${preload}" ]] && preload="${preload},timescaledb" || preload="timescaledb"
 		su -s /bin/bash postgres -c "psql -c \"ALTER SYSTEM SET shared_preload_libraries = '${preload}'\"" >/dev/null || true
-		[[ -d "/etc/postgresql/${major}/main/conf.d" ]] && printf "timescaledb.license = 'timescale'\ntimescaledb.telemetry_level = 'off'\n" \
-			>"/etc/postgresql/${major}/main/conf.d/zz-krate-timescaledb.conf"
-		zenfw::service::manage restart postgresql || true
 	fi
+	_write_timescale_conf "${major}"
+	_restart_postgresql
 	su -s /bin/bash postgres -c "psql -d '${db_name}' -c 'CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE'" >/dev/null 2>&1 || true
+}
+
+# PostgreSQL reads conf.d as the postgres user; a root umask of 077 leaves the file at 600.
+_write_timescale_conf() {
+	local major="${1:?}" conf_dir conf
+	conf_dir="/etc/postgresql/${major}/main/conf.d"
+	conf="${conf_dir}/zz-krate-timescaledb.conf"
+	[[ -d "${conf_dir}" ]] || return 0
+	printf "timescaledb.license = 'timescale'\ntimescaledb.telemetry_level = 'off'\n" >"${conf}"
+	chmod 644 "${conf}"
+}
+
+_chmod_timescale_confs() {
+	local conf
+	# A leftover 600 include prevents the cluster from starting.
+	for conf in /etc/postgresql/*/main/conf.d/zz-krate-timescaledb.conf; do
+		if [[ -f "${conf}" ]]; then
+			chmod 644 "${conf}"
+		fi
+	done
+}
+
+# postgresql.service can stay active while the cluster is down after a failed restart.
+_start_down_clusters() {
+	local ver name status
+	command -v pg_lsclusters >/dev/null 2>&1 || return 0
+	while read -r ver name _ status _; do
+		if [[ "${status}" == "down" ]]; then
+			pg_ctlcluster "${ver}" "${name}" start || true
+		fi
+	done < <(pg_lsclusters --no-header 2>/dev/null || true)
+}
+
+_postgresql_ready() {
+	[[ -S /var/run/postgresql/.s.PGSQL.5432 ]]
+}
+
+_start_postgresql() {
+	_chmod_timescale_confs
+	zenfw::service::manage start postgresql || true
+	_start_down_clusters
+	_postgresql_ready || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.tracearr.postgresql_unavailable" "${app_name}")"
+}
+
+_restart_postgresql() {
+	_chmod_timescale_confs
+	zenfw::service::manage restart postgresql || true
+	_start_down_clusters
+	_postgresql_ready || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.tracearr.postgresql_unavailable" "${app_name}")"
 }
 
 _provision() {
