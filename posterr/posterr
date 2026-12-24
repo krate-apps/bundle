@@ -39,6 +39,8 @@ _config() {
 	fi
 	mkdir -p "${install_dir}/public"
 	ln -sfn "${data_dir}/custom" "${install_dir}/public/custom"
+	# Seed copies run as root; the service user must own the custom tree.
+	zenfw::permission::read_exec::set "${data_dir}/custom" "${username}" "${username}"
 	# Upstream listens on PORT only (all interfaces); bind loopback for Caddy when possible.
 	index_js="${install_dir}/index.js"
 	if [[ -f "${index_js}" ]] && grep -q 'app.listen(PORT' "${index_js}" && ! grep -q 'process.env.HOST' "${index_js}"; then
@@ -62,6 +64,14 @@ PY
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::generate "${app_name}" false false
 	zenfw::service::manage start "${service_unit}"
+	_wait_ui "${default_port}" "${base_path}"
+}
+
+_wait_ui() {
+	local default_port="${1:?}" base_path="${2:-}" url
+	url="http://127.0.0.1:${default_port}${base_path}/"
+	zenfw::request::wait::ping "${url}" 60 1000 true || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.posterr.web_ui_did_not_become_ready" "${app_name}")"
 }
 
 _update() {
@@ -93,5 +103,22 @@ EOF
 	build_env="PNPM_HOME=/home/${username}/.local/share/pnpm CI=true HUSKY=0 NODE_ENV=production"
 	zenfw::workspace::node::build "${install_dir}" "${username}" krate:ready "${build_env}"
 	test -f "${install_dir}/index.js"
+	_ensure_request_module
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+}
+
+# Upstream cache.js still requires "request", which is no longer listed in package.json.
+_ensure_request_module() {
+	local cache_js="${install_dir}/classes/core/cache.js"
+	[[ -f "${cache_js}" ]] || return 0
+	grep -Fq 'require("request")' "${cache_js}" || return 0
+	[[ -d "${install_dir}/node_modules/request" ]] && return 0
+	# pnpm may add the package and still exit 1 when an unrelated dependency
+	# build script is ignored; treat a present module as success.
+	zenfw::workspace::user::run "${username}" "${install_dir}" \
+		"PNPM_HOME=/home/${username}/.local/share/pnpm PATH=/home/${username}/.local/share/pnpm/bin:/usr/local/bin:/usr/bin:/bin CI=true HUSKY=0 pnpm add request --ignore-scripts" || true
+	[[ -d "${install_dir}/node_modules/request" ]] || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.posterr.request_module_install_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		return 1
+	}
 }
