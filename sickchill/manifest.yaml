@@ -24,7 +24,7 @@ install:
     - /opt/%i/sickchill/.venv/bin/python
 systemd:
   unit:
-    TimeoutStopSec: 30
+    TimeoutStopSec: 90
     Type: simple
     KillSignal: SIGINT
     Restart: on-failure
