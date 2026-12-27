@@ -10,7 +10,7 @@ runtime:
 dependencies:
   apt:
     common:
-      packages: calibre ca-certificates curl python3 build-essential imagemagick sqlite3 psutils file
+      packages: calibre ca-certificates curl python3 build-essential imagemagick sqlite3 psutils
 install:
   layout:
     backup_dir: /home/%i/.krate/backups/calibre

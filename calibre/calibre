@@ -5,112 +5,28 @@
 # @project KRATE
 # @description Calibre — apt calibre-server + Calibre-Web (cps); shared library; Caddy on web UI.
 set -euo pipefail
-
-_fail() {
-	printf '%s\n' "$(zenfw::intl::trans "$1" "${app_name}" "${2:-}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-}
-
-# Apt reports "calibre 8.5"; GitHub latest is a different number and is not the installed runtime.
-_write_version() {
-	local ver=""
-	# calibre-server --version writes ~/.config/calibre for the caller. Keep that
-	# tree inside the instance data dir instead of root's home.
-	ver="$(CALIBRE_CONFIG_DIRECTORY="${data_dir}" calibre-server --version 2>/dev/null | sed -n 's/.*calibre \([0-9][0-9.]*\).*/\1/p' | head -n1 || true)"
-	[[ -n "${ver}" ]] || ver="$(CALIBRE_CONFIG_DIRECTORY="${data_dir}" calibre --version 2>/dev/null | sed -n 's/.*calibre \([0-9][0-9.]*\).*/\1/p' | head -n1 || true)"
-	app::write_version "${ver}" || true
-}
-
-_sqlite() {
-	sqlite3 -cmd ".timeout 5000" "$@"
-}
-
-_wait_settings() {
-	local settings_db="${1:?}" _i
-	for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
-		if [[ -f "${settings_db}" ]] && _sqlite "${settings_db}" "SELECT 1 FROM settings LIMIT 1;" >/dev/null 2>&1; then
-			return 0
-		fi
-		sleep 1
-	done
-	return 1
-}
-
-# SIGTERM during cps startup is ignored until the HTTP loop is running, then systemd waits TimeoutStopSec.
-_wait_http() {
-	local port="${1:?}" _i code
-	for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
-		code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:${port}/" || true)"
-		if [[ -n "${code}" && "${code}" != "000" ]]; then
-			return 0
-		fi
-		sleep 1
-	done
-	return 1
-}
-
-_stop_web() {
-	local port="${1:-}"
-	if [[ -n "${port}" && "${port}" != "0" ]]; then
-		_wait_http "${port}" || true
-	fi
-	zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
-}
-
-# Update may not receive a fresh autogen port; keep the instance PORT already in the env file.
-_listen_port() {
-	local port=""
-	port="${service_default_port//[^0-9]/}"
-	if [[ -z "${port}" || "${port}" == "0" ]]; then
-		port="$(zenfw::fs::env::get "${env_file}" "PORT" 2>/dev/null || true)"
-		port="${port//[^0-9]/}"
-	fi
-	if [[ -z "${port}" || "${port}" == "0" ]]; then
-		port="$(zenfw::fs::env::get "${env_file}" "CALIBRE_PORT" 2>/dev/null || true)"
-		port="${port//[^0-9]/}"
-	fi
-	[[ -n "${port}" && "${port}" != "0" ]] || return 1
-	printf '%s' "${port}"
-}
-
-_configure_library() {
-	local settings_db="${1:?}" default_port="${2:?}" library_dir="${3:?}"
-	local sql_lib configured
-	sql_lib="${library_dir//\'/\'\'}"
-	_sqlite "${settings_db}" \
-		"UPDATE settings SET config_port=${default_port}, config_external_port=${default_port}, config_calibre_dir='${sql_lib}', config_password_policy=0;" \
-		|| return 1
-	configured="$(_sqlite "${settings_db}" "SELECT config_calibre_dir FROM settings LIMIT 1;" 2>/dev/null || true)"
-	[[ "${configured}" == "${library_dir}" ]]
-}
+# shellcheck source=/dev/null
+. "${app_dir}/lib/runtime.sh"
 
 _add() {
-	# A reinstall enters through _add while services from the previous installation may still run.
 	zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
 	zenfw::service::manage stop "calibre-server@${username}.service" 2>/dev/null || true
-	zenfw::dependency::apt::install_inline "calibre sqlite3 psutils file" || true
-	zenfw::verify::command calibre-server || {
-		_fail "lifecycle.error.calibre.calibre_server_missing_after_apt_install"
-		return 1
-	}
+	zenfw::dependency::apt::install_inline "calibre sqlite3 psutils" || true
+	zenfw::verify::command calibre-server || { calibre_fail "lifecycle.error.calibre.calibre_server_missing_after_apt_install"; return 1; }
 	zenfw::workspace::uv::install
 	rm -rf "${install_dir:?}" 2>/dev/null || true
 	mkdir -p "${install_dir}"
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	_provision_web
-	# Do not auto-start: cps would bind 8083 before CALIBRE_PORT is written, then persist it in app.db.
+	_provision
 	zenfw::service::generate "${app_name}" false false
 	_config
 	_secure
 }
 
 _config() {
-	local default_port server_port library_dir settings_db
+	local server_port library_dir settings_db unit_path sql_lib configured ver
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
-	default_port="$(_listen_port)" || {
-		_fail "lifecycle.error.calibre.listen_port_missing"
-		return 1
-	}
-	# Content server on a distinct loopback port (web UI keeps autogen port + Caddy).
+	default_port="$(calibre_listen_port)"
 	server_port="$((default_port + 1))"
 	library_dir="${data_dir}/library"
 	settings_db="${data_dir}/app.db"
@@ -118,18 +34,16 @@ _config() {
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	if [[ ! -f "${library_dir}/metadata.db" ]]; then
 		zenfw::workspace::user::run "${username}" "-" \
-			"calibredb list --with-library='${library_dir}' >/dev/null" || {
-			_fail "lifecycle.error.calibre.calibredb_failed_to_initialize_library_at" "${library_dir}"
-			return 1
-		}
+			"calibredb list --with-library='${library_dir}' >/dev/null" || \
+			{ calibre_fail "lifecycle.error.calibre.calibredb_failed_to_initialize_library_at" "${library_dir}"; return 1; }
 	fi
-	zenfw::fs::env::set "${env_file}" "CALIBRE_PORT" "${default_port}"
-	zenfw::fs::env::set "${env_file}" "SERVER_PORT" "${server_port}"
-	zenfw::fs::env::set "${env_file}" "CALIBRE_LIBRARY" "${library_dir}"
-	zenfw::fs::env::set "${env_file}" "CALIBRE_DBPATH" "${data_dir}"
+	zenfw::fs::env::set "${env_file}" "CALIBRE_PORT" "${default_port}"; zenfw::fs::env::set "${env_file}" "SERVER_PORT" "${server_port}"
+	zenfw::fs::env::set "${env_file}" "CALIBRE_LIBRARY" "${library_dir}"; zenfw::fs::env::set "${env_file}" "CALIBRE_DBPATH" "${data_dir}"
 	zenfw::fs::env::set "${env_file}" "CACHE_DIRECTORY" "${data_dir}/cache"
 	mkdir -p "${data_dir}/cache"
-	_write_server_unit
+	unit_path="/etc/systemd/system/calibre-server@.service"
+	zenfw::fs::copy "${app_dir}/calibre-server@.service" "${unit_path}"
+	systemctl daemon-reload >/dev/null 2>&1 || true
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
@@ -138,25 +52,28 @@ _config() {
 	zenfw::service::manage start "calibre-server@${username}.service" || \
 		zenfw::service::manage restart "calibre-server@${username}.service" || true
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
-	# app.db appears before the settings table; wait until Calibre-Web has finished first start.
-	if ! _wait_settings "${settings_db}" || ! _wait_http "${default_port}"; then
-		_fail "lifecycle.error.calibre.web_ui_did_not_become_ready" "${default_port}"
+	calibre_wait_settings "${settings_db}" "${default_port}" || return 1
+	calibre_wait_http "${default_port}" || { calibre_fail "lifecycle.error.calibre.web_ui_did_not_become_ready" "${default_port}"; return 1; }
+	zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
+	sql_lib="${library_dir//\'/\'\'}"
+	if ! zenfw::verify::command sqlite3 || ! sqlite3 -cmd ".timeout 5000" "${settings_db}" \
+		"UPDATE settings SET config_port=${default_port}, config_external_port=${default_port}, config_calibre_dir='${sql_lib}', config_password_policy=0;"; then
+		calibre_fail "lifecycle.error.calibre.failed_to_configure_library" "${library_dir}"
+		zenfw::service::manage start "${service_unit}" || true
 		return 1
 	fi
-	# cps stores the listen port in app.db (CALIBRE_PORT only seeds a *new* row).
-	_stop_web "${default_port}"
-	if ! zenfw::verify::command sqlite3 || ! _configure_library "${settings_db}" "${default_port}" "${library_dir}"; then
-		_fail "lifecycle.error.calibre.failed_to_configure_library" "${library_dir}"
+	configured="$(sqlite3 -cmd ".timeout 5000" "${settings_db}" "SELECT config_calibre_dir FROM settings LIMIT 1;" 2>/dev/null || true)"
+	if [[ "${configured}" != "${library_dir}" ]]; then
+		calibre_fail "lifecycle.error.calibre.failed_to_configure_library" "${library_dir}"
 		zenfw::service::manage start "${service_unit}" || true
 		return 1
 	fi
 	zenfw::permission::private::set "${settings_db}" "${username}" "${username}"
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
-	if ! _wait_http "${default_port}"; then
-		_fail "lifecycle.error.calibre.web_ui_did_not_become_ready" "${default_port}"
-		return 1
-	fi
-	_write_version
+	calibre_wait_http "${default_port}" || { calibre_fail "lifecycle.error.calibre.web_ui_did_not_become_ready" "${default_port}"; return 1; }
+	ver="$(CALIBRE_CONFIG_DIRECTORY="${data_dir}" calibre-server --version 2>/dev/null | sed -n 's/.*calibre \([0-9][0-9.]*\).*/\1/p' | head -n1 || true)"
+	[[ -n "${ver}" ]] || ver="$(CALIBRE_CONFIG_DIRECTORY="${data_dir}" calibre --version 2>/dev/null | sed -n 's/.*calibre \([0-9][0-9.]*\).*/\1/p' | head -n1 || true)"
+	app::write_version "${ver}" || true
 }
 
 _remove() {
@@ -165,106 +82,64 @@ _remove() {
 }
 
 _update() {
-	local default_port
-	default_port="$(_listen_port || true)"
-	_stop_web "${default_port}"
+	default_port="$(calibre_listen_port)"
+	if [[ -n "${default_port}" && "${default_port}" != "0" ]]; then
+		calibre_wait_http "${default_port}" || true
+	fi
+	zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
 	zenfw::service::manage stop "calibre-server@${username}.service" 2>/dev/null || true
-	zenfw::dependency::apt::install_inline "calibre sqlite3 psutils file" || true
-	_provision_web
+	zenfw::dependency::apt::install_inline "calibre sqlite3 psutils" || true
+	_provision
 	_config
 	_secure
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 _secure() {
-	local settings_db="${data_dir}/app.db"
-	local sql_user name_col default_port
+	local settings_db="${data_dir}/app.db" sql_user name_col
 	[[ -x "${install_dir}/.venv/bin/cps" && -f "${settings_db}" && -n "${user_password:-}" && -n "${username:-}" ]] || return 0
-	default_port="$(_listen_port || true)"
-	_stop_web "${default_port}"
+	default_port="$(calibre_listen_port)"
+	if [[ -n "${default_port}" && "${default_port}" != "0" ]]; then
+		calibre_wait_http "${default_port}" || true
+	fi
+	zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
 	sql_user="${username//\'/\'\'}"
-	# Factory user is "admin"; KRATE login is the installing user. Disable Calibre-Web's
-	# default password policy (upper/digit/special) so the KRATE password is accepted.
 	if zenfw::verify::command sqlite3; then
-		_sqlite "${settings_db}" "UPDATE settings SET config_password_policy=0;" || true
+		sqlite3 -cmd ".timeout 5000" "${settings_db}" "UPDATE settings SET config_password_policy=0;" || true
 		name_col="name"
-		if ! _sqlite "${settings_db}" "SELECT name FROM user LIMIT 1;" >/dev/null 2>&1; then
+		if ! sqlite3 -cmd ".timeout 5000" "${settings_db}" "SELECT name FROM user LIMIT 1;" >/dev/null 2>&1; then
 			name_col="nickname"
 		fi
 		if [[ "${username}" != "admin" ]]; then
-			_sqlite "${settings_db}" \
-				"UPDATE user SET ${name_col}='${sql_user}' WHERE lower(${name_col})='admin';" \
-				|| true
+			sqlite3 -cmd ".timeout 5000" "${settings_db}" \
+				"UPDATE user SET ${name_col}='${sql_user}' WHERE lower(${name_col})='admin';" || true
 		fi
 		zenfw::permission::private::set "${settings_db}" "${username}" "${username}"
 	fi
 	zenfw::workspace::user::run "${username}" "${install_dir}" \
 		".venv/bin/cps -p '${settings_db}' -s '${username}:${user_password}'" || {
-		_fail "lifecycle.error.calibre.failed_to_set_calibre_web_password_for" "${username}"
+		calibre_fail "lifecycle.error.calibre.failed_to_set_calibre_web_password_for" "${username}"
 		zenfw::service::manage start "${service_unit}" || true
 		return 1
 	}
 	zenfw::vault::save "${username}.${app_name}" "${user_password}" application 2>/dev/null || true
 	zenfw::service::manage start "${service_unit}" || true
-	if [[ -n "${default_port}" ]] && ! _wait_http "${default_port}"; then
-		_fail "lifecycle.error.calibre.web_ui_did_not_become_ready" "${default_port}"
-		return 1
+	if [[ -n "${default_port}" ]] && ! calibre_wait_http "${default_port}"; then
+		calibre_fail "lifecycle.error.calibre.web_ui_did_not_become_ready" "${default_port}"; return 1
 	fi
 }
 
-_verify_web_modules() {
-	# Isolated uv venv does not see distro python3-* packages.
-	zenfw::workspace::user::run "${username}" "${install_dir}" \
-		".venv/bin/python3 -c 'import nh3, flask_httpauth, regex, bleach, flask_limiter, magic'"
-}
-
-_provision_web() {
+_provision() {
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	zenfw::workspace::venv::create "${install_dir}" "${username}" false
-	# Calibre-Web releases require these modules; pip metadata usually pulls them,
-	# and bleach remains the HTML sanitizer fallback when nh3 is unavailable.
 	zenfw::workspace::user::run "${username}" "${install_dir}" \
-		"uv pip install --upgrade calibreweb nh3 Flask-HTTPAuth regex bleach Flask-Limiter python-magic" || {
-		_fail "lifecycle.error.calibre.uv_venv_pip_install_calibreweb_failed"
-		return 1
-	}
-	[[ -x "${install_dir}/.venv/bin/cps" ]] || {
-		_fail "lifecycle.error.calibre.calibre_web_cps_missing_after_venv_create"
-		return 1
-	}
-	_verify_web_modules || {
-		_fail "lifecycle.error.calibre.python_modules_missing_after_venv_install"
-		return 1
-	}
-	# Pip marker forces cps to mkdir ~/.calibre-web even when CALIBRE_DBPATH is set.
+		"uv pip install --upgrade calibreweb nh3 Flask-HTTPAuth regex bleach Flask-Limiter python-magic" || \
+		{ calibre_fail "lifecycle.error.calibre.uv_venv_pip_install_calibreweb_failed"; return 1; }
+	[[ -x "${install_dir}/.venv/bin/cps" ]] || \
+		{ calibre_fail "lifecycle.error.calibre.calibre_web_cps_missing_after_venv_create"; return 1; }
+	zenfw::workspace::user::run "${username}" "${install_dir}" \
+		".venv/bin/python3 -c 'import nh3, flask_httpauth, regex, bleach, flask_limiter, magic'" || \
+		{ calibre_fail "lifecycle.error.calibre.python_modules_missing_after_venv_install"; return 1; }
 	find "${install_dir}/.venv" -name .HOMEDIR -delete 2>/dev/null || true
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
-}
-
-_write_server_unit() {
-	local unit_path="/etc/systemd/system/calibre-server@.service"
-	cat >"${unit_path}" <<'EOF'
-[Unit]
-Description=Calibre content server for %i
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=%i
-Group=%i
-UMask=0002
-WorkingDirectory=/home/%i/.config/calibre
-Environment=HOME=/home/%i
-Environment=TMPDIR=/home/%i/.tmp/calibre
-EnvironmentFile=-/home/%i/.krate/applications/calibre.env
-ExecStartPre=/bin/mkdir -p /home/%i/.tmp/calibre /home/%i/.config/calibre/library
-ExecStart=/usr/bin/calibre-server --port=${SERVER_PORT} --listen-on=127.0.0.1 --disable-fallback-to-detected-interface /home/%i/.config/calibre/library
-Restart=on-failure
-RestartSec=10
-TimeoutStopSec=40
-
-[Install]
-WantedBy=multi-user.target
-EOF
 }

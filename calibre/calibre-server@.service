@@ -1,0 +1,22 @@
+[Unit]
+Description=Calibre content server for %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%i
+Group=%i
+UMask=0002
+WorkingDirectory=/home/%i/.config/calibre
+Environment=HOME=/home/%i
+Environment=TMPDIR=/home/%i/.tmp/calibre
+EnvironmentFile=-/home/%i/.krate/applications/calibre.env
+ExecStartPre=/bin/mkdir -p /home/%i/.tmp/calibre /home/%i/.config/calibre/library
+ExecStart=/usr/bin/calibre-server --port=${SERVER_PORT} --listen-on=127.0.0.1 --disable-fallback-to-detected-interface /home/%i/.config/calibre/library
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=40
+
+[Install]
+WantedBy=multi-user.target
