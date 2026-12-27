@@ -6,6 +6,7 @@
 # @description Whisparr — app handler (aligned with community radarr)
 set -euo pipefail
 
+readonly _EVP=WHISPARR
 readonly _API_CONFIG_HOST="api/v3/config/host"
 
 _add() {
@@ -18,12 +19,10 @@ _add() {
 }
 
 _config() {
-	local apikey default_port ssl_port update_branch allowed_hosts
+	local apikey update_branch allowed_hosts
 	mkdir -p "${data_dir}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	apikey="${service_apikey}"
-	default_port="${service_default_port}"
-	ssl_port="${service_ssl_port}"
 	update_branch="$(app::update_branch)"
 	allowed_hosts="$(app::servarr::allowed_hosts)"
 	zenfw::fs::env::set "${env_file}" "WHISPARR__APP__INSTANCENAME" "${instance_name}"
@@ -51,9 +50,9 @@ _write_version() {
 		ver="$(awk -F= 'BEGIN{IGNORECASE=1} $1 ~ /^[[:space:]]*Version[[:space:]]*$/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "${info}" || true)"
 	fi
 	if [[ -z "${ver}" && -f "${env_file}" ]]; then
-		api_key="$(zenfw::fs::env::get "${env_file}" "WHISPARR__AUTH__APIKEY" 2>/dev/null || true)"
-		listen_port="$(zenfw::fs::env::get "${env_file}" "WHISPARR__SERVER__PORT" 2>/dev/null || true)"
-		listen_port="${listen_port//[^0-9]/}"
+		api_key="$(zenfw::fs::env::get "${env_file}" "WHISPARR__AUTH__APIKEY" optional)"
+		listen_port="$(zenfw::fs::env::get "${env_file}" "WHISPARR__SERVER__PORT" optional)"
+		listen_port="$(zenfw::software::port::digits "${listen_port}" 2>/dev/null || true)"
 		if [[ -n "${api_key}" && -n "${listen_port}" ]]; then
 			status_json="$(API_SERVICE_APIKEY="${api_key}" zenfw::request::app::get \
 				"http://127.0.0.1:${listen_port}${url_base%/}/api/v3/system/status" true "X-API-KEY" 2>/dev/null || true)"
@@ -85,21 +84,7 @@ _secure() {
 	app::update::xml "InstanceName" "${instance_name}" "${data_dir}/config.xml"
 	zenfw::service::manage restart "${service_unit}"
 	zenfw::request::wait::ping "${url}" 60 1000 true
-	api_url="${url}${_API_CONFIG_HOST}"
-	cfg="$(API_SERVICE_APIKEY="${api_key}" zenfw::request::app::get "${api_url}" true "X-API-KEY")"
-	json_payload="$(zenfw::json::merge "${cfg}" \
-		username "${username}" \
-		password "${user_password}" \
-		passwordConfirmation "${user_password}" \
-		authenticationMethod "forms" \
-		authenticationRequired "disabledForLocalAddresses" \
-		allowedHosts "${allowed_hosts}" \
-		AllowedHosts "${allowed_hosts}" \
-		branch "${update_branch}" \
-		apiKey "${api_key}" \
-		urlBase "${url_base}" \
-		instanceName "${instance_name}")"
-	API_SERVICE_APIKEY="${api_key}" zenfw::request::app::save "${api_url}" "PUT" "${json_payload}"
+	app::servarr::secure "${url}"
 	zenfw::service::manage restart "${service_unit}"
 	zenfw::request::wait::ping "${url}" 60 1000 true
 }
