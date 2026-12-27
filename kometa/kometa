@@ -11,8 +11,7 @@ _add() {
 	if [[ "$(app::update_branch)" == "release" ]]; then
 		app::release::get "${install_dir}" "${app_repo}" source
 	else
-		rm -rf "${install_dir:?}" 2>/dev/null || true
-		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" false replace
 	fi
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
@@ -51,7 +50,7 @@ EOF
 			zenfw::service::manage restart "${service_unit}" 2>/dev/null || true
 	else
 		zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.kometa.edit_config_then_start" "${app_name}" "${config_file}" "${service_unit}" 2>/dev/null | awk 'NR==1{print; exit}')"
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.kometa.edit_config_then_start" "${app_name}" "${config_file}" "${service_unit}")"
 	fi
 }
 
@@ -60,8 +59,7 @@ _update() {
 	if [[ "$(app::update_branch)" == "release" ]]; then
 		app::release::get "${install_dir}" "${app_repo}" source
 	else
-		rm -rf "${install_dir:?}" 2>/dev/null || true
-		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" false replace
 	fi
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
