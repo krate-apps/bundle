@@ -2,6 +2,7 @@ id: sabnzbd
 multi_user: true
 proxy:
   loopback_xff: true
+  webui_toggle: true
 runtime:
   kind: systemd
   service_template: sabnzbd@.service
