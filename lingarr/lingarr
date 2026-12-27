@@ -7,7 +7,7 @@
 set -euo pipefail
 
 _add() {
-	_ensure_dotnet_sdk "10.0"
+	zenfw::workspace::dotnet::ensure "10.0"
 	_provision
 	zenfw::service::generate "${app_name}" false false
 	_config
@@ -15,44 +15,33 @@ _add() {
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_ensure_dotnet_sdk "10.0"
+	zenfw::workspace::dotnet::ensure "10.0"
 	_provision
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 	_config
 }
 
 _config() {
-	local default_port base_path sibling app prefix port apikey
+	local base_path sibling app prefix port apikey
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	base_path="${url_base:-}"
 	[[ "${base_path}" == "/" ]] && base_path=""
-	# Upstream stores config under ./config relative to WorkingDirectory.
 	if [[ -d "${install_dir}/config" && ! -L "${install_dir}/config" ]]; then
-		if [[ ! -e "${data_dir}/.seeded" ]]; then
-			for f in "${install_dir}/config"/*; do
-				[[ -e "${f}" ]] || continue
-				zenfw::fs::copy "${f}" "${data_dir}/$(basename "${f}")" || true
-			done
-			: >"${data_dir}/.seeded"
-		fi
+		[[ -e "${data_dir}/.seeded" ]] || { for f in "${install_dir}/config"/*; do [[ -e "${f}" ]] && zenfw::fs::copy "${f}" "${data_dir}/$(basename "${f}")" || true; done; : >"${data_dir}/.seeded"; }
 		rm -rf "${install_dir}/config"
 	fi
 	ln -sfn "${data_dir}" "${install_dir}/config"
-	zenfw::fs::env::set "${env_file}" "ASPNETCORE_URLS" "http://127.0.0.1:${default_port}"
-	zenfw::fs::env::set "${env_file}" "ASPNETCORE_ENVIRONMENT" "Production"
-	zenfw::fs::env::set "${env_file}" "DB_CONNECTION" "sqlite"
-	zenfw::fs::env::set "${env_file}" "SQLITE_DB_PATH" "${data_dir}/local.db"
-	zenfw::fs::env::set "${env_file}" "DB_HANGFIRE_SQLITE_PATH" "${data_dir}/Hangfire.db"
-	zenfw::fs::env::set "${env_file}" "BASE_PATH" "${base_path}"
+	zenfw::fs::env::set "${env_file}" "ASPNETCORE_URLS" "http://127.0.0.1:${default_port}"; zenfw::fs::env::set "${env_file}" "ASPNETCORE_ENVIRONMENT" "Production"
+	zenfw::fs::env::set "${env_file}" "DB_CONNECTION" "sqlite"; zenfw::fs::env::set "${env_file}" "SQLITE_DB_PATH" "${data_dir}/local.db"
+	zenfw::fs::env::set "${env_file}" "DB_HANGFIRE_SQLITE_PATH" "${data_dir}/Hangfire.db"; zenfw::fs::env::set "${env_file}" "BASE_PATH" "${base_path}"
 	zenfw::fs::env::set "${env_file}" "DOTNET_BUNDLE_EXTRACT_BASE_DIR" "/home/${username}/.tmp/${app_name}"
 	for sibling in radarr:RADARR sonarr:SONARR; do
 		app="${sibling%%:*}"; prefix="${sibling##*:}"
-		[[ -f "/home/${username}/.krate/applications/${app}.env" ]] || continue
-		port="$(zenfw::fs::env::get "/home/${username}/.krate/applications/${app}.env" "${prefix}__SERVER__PORT" 2>/dev/null || true)"
-		apikey="$(zenfw::fs::env::get "/home/${username}/.krate/applications/${app}.env" "${prefix}__AUTH__APIKEY" 2>/dev/null || true)"
+		sibling_env="/home/${username}/.krate/applications/${app}.env"
+		[[ -f "${sibling_env}" ]] || continue
+		port="$(zenfw::fs::env::get "${sibling_env}" "${prefix}__SERVER__PORT" optional)"
+		apikey="$(zenfw::fs::env::get "${sibling_env}" "${prefix}__AUTH__APIKEY" optional)"
 		[[ -n "${port}" && -n "${apikey}" ]] || continue
 		zenfw::fs::env::set "${env_file}" "${prefix}_URL" "http://127.0.0.1:${port}"
 		zenfw::fs::env::set "${env_file}" "${prefix}_API_KEY" "${apikey}"
@@ -72,7 +61,6 @@ _provision() {
 	publish_dir="${work}/publish"
 	rm -rf "${src}" "${publish_dir}"
 	mkdir -p "${src}" "${install_dir}"
-	# Do not pre-create publish/ as root: dotnet publish as the user then gets EACCES.
 	release_out="$(app::release::get "${src}" "${app_repo}" source)" || return 1
 	ver="$(app::release::detect_version "${release_out}" "${src}" || true)"
 	app::write_version "${ver}" || true
@@ -81,41 +69,25 @@ _provision() {
 	client_dir="${src}/Lingarr.Client"
 	[[ -d "${client_dir}" ]] || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.lingarr.lingarr_client_missing_after_clone" "${app_name}")"
-	printf '%s\n' 'engine-strict=false' 'fund=false' 'audit=false' \
-		'use-node-version=22.19.0' 'manage-package-manager-versions=true' \
-		>"${client_dir}/.npmrc"
+	printf '%s\n' 'engine-strict=false' 'fund=false' 'audit=false' 'use-node-version=22.19.0' 'manage-package-manager-versions=true' >"${client_dir}/.npmrc"
 	zenfw::workspace::pnpm::prepare "${username}"
 	build_env="PNPM_HOME=/home/${username}/.local/share/pnpm CI=true HUSKY=0 NODE_OPTIONS=--max-old-space-size=4096"
 	zenfw::workspace::node::build "${client_dir}" "${username}" build "${build_env}"
 	mkdir -p "${src}/Lingarr.Server/wwwroot"
-	for f in "${client_dir}/dist"/*; do
-		[[ -e "${f}" ]] || continue
-		zenfw::fs::copy "${f}" "${src}/Lingarr.Server/wwwroot/$(basename "${f}")"
-	done
-	if [[ -n "${ver}" && -f "${src}/Lingarr.Core/Lingarr.Core.csproj" ]]; then
+	zenfw::fs::copy_children "${client_dir}/dist" "${src}/Lingarr.Server/wwwroot"
+	[[ -n "${ver}" && -f "${src}/Lingarr.Core/Lingarr.Core.csproj" ]] && \
 		sed -i "s|<Version>0.0.0-dev</Version>|<Version>${ver}</Version>|" "${src}/Lingarr.Core/Lingarr.Core.csproj"
-	fi
 	export DOTNET_ROOT="${DOTNET_ROOT:-/usr/share/dotnet}"
 	export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
-	_share_dotnet_sdk
+	[[ -d "${DOTNET_ROOT}" ]] && chmod -R a+rX "${DOTNET_ROOT}"
 	zenfw::verify::command dotnet || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.dotnet_missing" "${app_name}")"
-	if [[ -n "${ver}" ]]; then
-		zenfw::workspace::dotnet::publish "${username}" "${src}" "Lingarr.Server/Lingarr.Server.csproj" "${publish_dir}" \
-			-r linux-x64 --self-contained true -p:Version="${ver}" -p:InformationalVersion="${ver}" || \
-			zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.lingarr.dotnet_publish_lingarr_server_failed" "${app_name}")"
-	else
-		zenfw::workspace::dotnet::publish "${username}" "${src}" "Lingarr.Server/Lingarr.Server.csproj" "${publish_dir}" \
-			-r linux-x64 --self-contained true || \
-			zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.lingarr.dotnet_publish_lingarr_server_failed" "${app_name}")"
-	fi
-	# Preserve config symlink across updates.
-	find "${install_dir}" -mindepth 1 -maxdepth 1 ! -name config -exec rm -rf {} + 2>/dev/null || true
-	for f in "${publish_dir}"/* "${publish_dir}"/.[!.]*; do
-		[[ -e "${f}" ]] || continue
-		[[ "$(basename "${f}")" == config ]] && continue
-		zenfw::fs::copy "${f}" "${install_dir}/$(basename "${f}")"
-	done
+	local -a pub=( -r linux-x64 --self-contained true )
+	[[ -n "${ver}" ]] && pub+=( -p:Version="${ver}" -p:InformationalVersion="${ver}" )
+	zenfw::workspace::dotnet::publish "${username}" "${src}" "Lingarr.Server/Lingarr.Server.csproj" "${publish_dir}" "${pub[@]}" || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.lingarr.dotnet_publish_lingarr_server_failed" "${app_name}")"
+		find "${install_dir}" -mindepth 1 -maxdepth 1 ! -name config -exec rm -rf {} + 2>/dev/null || true
+	zenfw::fs::copy_children "${publish_dir}" "${install_dir}" config
 	bin="${install_dir}/Lingarr.Server"
 	if [[ ! -x "${bin}" && -f "${install_dir}/Lingarr.Server.dll" ]]; then
 		printf '%s\n' '#!/usr/bin/env bash' 'exec dotnet "$(dirname "$0")/Lingarr.Server.dll" "$@"' >"${bin}"
@@ -129,60 +101,3 @@ _provision() {
 	rm -rf "${src}" "${publish_dir}"
 }
 
-# Official install scripts write a root-only SDK tree; app users must execute it.
-_share_dotnet_sdk() {
-	local root="${DOTNET_ROOT:-/usr/share/dotnet}"
-	[[ -d "${root}" ]] || return 0
-	chmod -R a+rX "${root}"
-}
-
-_dotnet_sdk_ready() {
-	local want="${1:?}" ver major
-	_share_dotnet_sdk
-	if zenfw::verify::command dotnet; then
-		ver="$(dotnet --version 2>/dev/null || true)"
-		major="${ver%%.*}"
-		[[ -n "${major}" && "${major}" =~ ^[0-9]+$ && "${major}" -ge "${want}" ]] && return 0
-	fi
-	return 1
-}
-
-# Ensure a .NET SDK matching channel (lingarr global.json → 10.x). Prefer apt, else install script.
-_ensure_dotnet_sdk() {
-	local channel="${1:-10.0}" want script deb attempt
-	want="${channel%%.*}"
-	export DOTNET_ROOT="${DOTNET_ROOT:-/usr/share/dotnet}"
-	export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
-	for attempt in 1 2 3; do
-		_dotnet_sdk_ready "${want}" && return 0
-		case "${attempt}" in
-		1)
-			zenfw::dependency::apt::install_inline "dotnet-sdk-${channel}" || \
-				zenfw::dependency::apt::install_inline "dotnet-sdk-8.0" || true
-			;;
-		2)
-			deb="$(mktemp --suffix=.deb)"
-			if curl -fsSL "https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb" -o "${deb}" 2>/dev/null || \
-				curl -fsSL "https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb" -o "${deb}" 2>/dev/null; then
-				dpkg -i "${deb}" >/dev/null 2>&1 || true
-				zenfw::dependency::apt::update || true
-				zenfw::dependency::apt::install_inline "dotnet-sdk-${channel}" || true
-			fi
-			rm -f "${deb}"
-			;;
-		3)
-			script="$(mktemp --suffix=.sh)"
-			curl -fsSL https://dot.net/v1/dotnet-install.sh -o "${script}"
-			bash "${script}" --channel "${channel}" --install-dir "${DOTNET_ROOT}" || {
-				rm -f "${script}"
-				zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.dotnet_install_sh_failed_for_channel" "${app_name}" "${channel}")"
-			}
-			rm -f "${script}"
-			ln -sfn "${DOTNET_ROOT}/dotnet" /usr/local/bin/dotnet 2>/dev/null || true
-			export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
-			;;
-		esac
-	done
-	_dotnet_sdk_ready "${want}" && return 0
-	zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.dotnet_still_missing_after_install_script" "${app_name}")"
-}
