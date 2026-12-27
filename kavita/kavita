@@ -7,17 +7,15 @@
 set -euo pipefail
 
 _add() {
-	_fetch_package
+	_provision
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
 
 _config() {
-	local default_port base settings_file
+	local base settings_file
 	mkdir -p "${data_dir}/config"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	base="${url_base:-/}"
 	[[ -n "${base}" ]] || base="/"
 	# Persist config beside data_dir; binary expects ./config relative to WorkingDirectory.
@@ -70,13 +68,13 @@ EOF
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_fetch_package
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 # Replace package binaries only — never wipe data_dir or install_dir/config (symlink).
-_fetch_package() {
+_provision() {
 	local tmpdir src
 	tmpdir="$(mktemp -d)"
 	app::release::get "${tmpdir}"
@@ -88,7 +86,7 @@ _fetch_package() {
 	else
 		src="$(find "${tmpdir}" -type f -name Kavita -printf '%h\n' -quit 2>/dev/null || true)"
 		[[ -n "${src}" ]] || {
-			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.kavita.kavita_binary_missing_after_extract" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.kavita.kavita_binary_missing_after_extract" "${app_name}")" >&2
 			rm -rf "${tmpdir}"
 			return 1
 		}
