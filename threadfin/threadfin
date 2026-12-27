@@ -18,12 +18,9 @@ _add() {
 }
 
 _config() {
-	local default_port
 	zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	[[ -f "${env_file}" ]] || : >"${env_file}"
 	[[ -e "${install_dir}/Threadfin" ]] && zenfw::permission::exec_exec::set "${install_dir}/Threadfin" "${username}" "${username}"
 	test -x "${install_dir}/Threadfin"
@@ -63,23 +60,23 @@ _wait_settings() {
 		[[ -s "${data_dir}/settings.json" ]] && return 0
 		sleep 0.5
 	done
-	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.threadfin.settings_json_was_not_created" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.threadfin.settings_json_was_not_created" "${app_name}")" >&2
 	return 1
 }
 
 _diagnose() {
 	local default_port="${1:?}"
-	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.threadfin.unit_is_not_active" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.threadfin.unit_is_not_active" "${app_name}")" >&2
 	zenfw::service::manage status "${service_unit}" >/dev/null 2>&1 || true
 	journalctl -u "${service_unit}" -n 80 --no-pager >&2 || true
-	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.threadfin.foreground_probe_8s" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.threadfin.foreground_probe_8s" "${app_name}")" >&2
 	timeout 8s zenfw::workspace::user::run "${username}" "${data_dir}" \
 		"TMPDIR='/home/${username}/.tmp/threadfin' '${install_dir}/Threadfin' -port '${default_port}' -bind 127.0.0.1 -config '${data_dir}'" >&2 || true
 }
 
 # Only touch bind/port after Threadfin has written its own settings.json.
 _patch_settings() {
-	local default_port settings
+	local settings
 	default_port="${1:?}"
 	settings="${data_dir}/settings.json"
 	[[ -f "${settings}" ]] || return 1
