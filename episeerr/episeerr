@@ -7,39 +7,18 @@
 set -euo pipefail
 
 _add() {
-	zenfw::workspace::uv::install
-	rm -rf "${install_dir:?}" 2>/dev/null || true
-	mkdir -p "${install_dir}"
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
-	app::write_version "$(head -n1 "${install_dir}/VERSION" 2>/dev/null || true)" || true
-	_provision_venv
+	_provision
 	_config
 }
 
-# Update may not receive a fresh autogen port; keep the instance PORT already in the env file.
-_listen_port() {
-	local port=""
-	port="${service_default_port//[^0-9]/}"
-	if [[ -z "${port}" || "${port}" == "0" ]]; then
-		port="$(zenfw::fs::env::get "${env_file}" "PORT" 2>/dev/null || true)"
-		port="${port//[^0-9]/}"
-	fi
-	[[ -n "${port}" && "${port}" != "0" ]] || return 1
-	printf '%s' "${port}"
-}
-
 _config() {
-	local default_port secret_key
+	local secret_key
 	mkdir -p "${data_dir}/logs" "${data_dir}/config" "${data_dir}/data" "${data_dir}/temp"
 	mkdir -p "$(dirname "${env_file}")"
 	[[ -f "${env_file}" ]] || : > "${env_file}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	rm -rf "${install_dir}/config"
 	ln -sfn "${data_dir}/config" "${install_dir}/config"
-	default_port="$(_listen_port)" || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.probe_missing_listen_port_after_autogen" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
-	}
 	secret_key="${service_apikey}"
 	zenfw::fs::env::set "${env_file}" "REQUIRE_AUTH" "true"
 	zenfw::fs::env::set "${env_file}" "AUTH_USERNAME" "${username}"
@@ -67,97 +46,35 @@ _config() {
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	rm -rf "${install_dir:?}"/* "${install_dir:?}"/.[!.]* 2> /dev/null || true
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
-	app::write_version "$(head -n1 "${install_dir}/VERSION" 2>/dev/null || true)" || true
-	_provision_venv
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
-_provision_venv() {
-	local req="${install_dir}/requirements.txt"
+_provision() {
+	local req py
+	zenfw::workspace::uv::install
+	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" false replace
+	app::write_version "$(head -n1 "${install_dir}/VERSION" 2>/dev/null || true)" || true
+	req="${install_dir}/requirements.txt"
 	[[ -f "${req}" ]] || zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}")"
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	zenfw::status::info "uv venv + pip"
 	printf '3.13\n' >"${install_dir}/.python-version"
 	zenfw::workspace::user::run "${username}" "${install_dir}" \
 		"UV_PYTHON=3.13 uv venv --clear --python 3.13 .venv && uv pip install -r requirements.txt" || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}")"
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
-	_patch_reverse_proxy
+	py="${install_dir}/episeerr.py"
+	[[ -f "${py}" ]] && python3 "${app_dir}/lib/patch_proxy.py" "${py}"
+	[[ -f "${py}" ]] && zenfw::permission::read_exec::set "${py}" "${username}" "${username}"
 }
 
-# Flask url_for() and redirects need the Krate subpath (Caddy sets X-Forwarded-Prefix).
-_patch_reverse_proxy() {
-	local py="${install_dir}/episeerr.py"
-	[[ -f "${py}" ]] || return 0
-	grep -q 'middleware.proxy_fix' "${py}" 2>/dev/null && return 0
-	EPISEERR_PY="${py}" python3 <<'PY'
-import os
-import sys
-
-path = os.environ["EPISEERR_PY"]
-with open(path, encoding="utf-8") as f:
-    text = f.read()
-if "ProxyFix" in text:
-    sys.exit(0)
-import_line = "from werkzeug.middleware.proxy_fix import ProxyFix\n"
-needle = "app = Flask(__name__)\n"
-if needle not in text:
-    sys.exit(0)
-insert = (
-    needle
-    + import_line
-    + "app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)\n"
-)
-text = text.replace(needle, insert, 1)
-with open(path, "w", encoding="utf-8") as f:
-    f.write(text)
-PY
-	zenfw::permission::read_exec::set "${py}" "${username}" "${username}"
-}
-
-# Inline JS uses absolute /api/... and /static/... (ignores Flask url_for); prefix for Krate subpath.
 _patch_frontend_subpath() {
-	local base="${url_base%/}" tpl
+	local base="${url_base%/}" tpl f
 	[[ -n "${base}" && "${base}" != "/" ]] || return 0
 	tpl="${install_dir}/templates/base.html"
 	[[ -f "${tpl}" ]] || return 0
-	if ! grep -q 'EPISEERR_URL_BASE' "${tpl}" 2>/dev/null; then
-		EPISEERR_BASE="${base}" EPISEERR_TPL="${tpl}" python3 <<'PY'
-import os
-
-base = os.environ["EPISEERR_BASE"]
-path = os.environ["EPISEERR_TPL"]
-with open(path, encoding="utf-8") as f:
-    text = f.read()
-snippet = f"""    <link rel="icon" href="{base}/static/logo.png">
-    <script>
-    window.EPISEERR_URL_BASE = {base!r};
-    (function (b) {{
-      function episeerrUrl(p) {{
-        if (typeof p !== "string" || p.charAt(0) !== "/") return p;
-        if (b && p.indexOf(b + "/") === 0) return p;
-        return (b || "") + p;
-      }}
-      window.episeerrUrl = episeerrUrl;
-      const origFetch = window.fetch.bind(window);
-      window.fetch = function (input, init) {{
-        if (typeof input === "string") return origFetch(episeerrUrl(input), init);
-        return origFetch(input, init);
-      }};
-    }})(window.EPISEERR_URL_BASE);
-    </script>
-"""
-needle = "<head>\n"
-if needle not in text:
-    raise SystemExit(0)
-text = text.replace(needle, needle + snippet, 1)
-with open(path, "w", encoding="utf-8") as f:
-    f.write(text)
-PY
-	fi
+	grep -q 'EPISEERR_URL_BASE' "${tpl}" 2>/dev/null || python3 "${app_dir}/lib/patch_frontend.py" "${base}" "${tpl}"
 	while IFS= read -r -d '' f; do
 		sed -i \
 			-e "s|\"/static/|\"${base}/static/|g" \
