@@ -5,6 +5,11 @@ proxy:
   portal_auth: true
   loopback_xff: true
   x_deluge_base: true
+  webui_toggle: true
+  webui_env: DELUGE_WEB_ENABLED
+  webui_unit: restart
+vpn:
+  port_forward: true
 runtime:
   kind: systemd
   service_template: deluge@.service
