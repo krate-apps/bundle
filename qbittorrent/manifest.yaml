@@ -1,5 +1,11 @@
 id: qbittorrent
 multi_user: true
+proxy:
+  webui_toggle: true
+vpn:
+  port_forward: true
+binary:
+  variant: libtorrent
 runtime:
   kind: systemd
   service_template: qbittorrent@.service
