@@ -11,8 +11,7 @@ _add() {
 	if [[ "$(app::update_branch)" == "release" ]]; then
 		app::release::get "${install_dir}" "${app_repo}" source
 	else
-		rm -rf "${install_dir:?}" 2>/dev/null || true
-		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" false replace
 	fi
 	# KRATE owns updates; drop origin so CHECKVERSION cannot git fetch GitHub.
 	if [[ -d "${install_dir}/.git" ]]; then
@@ -26,11 +25,9 @@ _add() {
 }
 
 _config() {
-	local default_port config_file http_root
+	local config_file http_root
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	config_file="${data_dir}/config.ini"
 	http_root="${url_base}"
 	[[ "${http_root}" == */ ]] || http_root="${http_root}/"
@@ -73,8 +70,7 @@ _update() {
 	if [[ "$(app::update_branch)" == "release" ]]; then
 		app::release::get "${install_dir}" "${app_repo}" source
 	else
-		rm -rf "${install_dir:?}" 2>/dev/null || true
-		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" false replace
 	fi
 	if [[ -d "${install_dir}/.git" ]]; then
 		git -C "${install_dir}" remote remove origin 2>/dev/null || true
@@ -91,12 +87,12 @@ _provision_runtime() {
 	if [[ -f "${install_dir}/uv.lock" ]]; then
 		zenfw::workspace::user::run "${username}" "${install_dir}" "UV_PYTHON=3.12 uv sync --frozen" || \
 			zenfw::workspace::user::run "${username}" "${install_dir}" "UV_PYTHON=3.12 uv sync" || {
-			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.medusa.uv_sync_failed_falling_back_to_requirements_txt" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.medusa.uv_sync_failed_falling_back_to_requirements_txt" "${app_name}")" >&2
 			zenfw::workspace::venv::create "${install_dir}" "${username}" true
 		}
 	else
 		[[ -f "${install_dir}/requirements.txt" ]] || {
-			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.requirements_txt_missing_in" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.requirements_txt_missing_in" "${app_name}" "${install_dir}")" >&2
 			return 1
 		}
 		zenfw::workspace::venv::create "${install_dir}" "${username}" true
