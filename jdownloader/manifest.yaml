@@ -3,6 +3,9 @@ multi_user: true
 proxy:
   mode: static
   portal_auth: true
+  webui_toggle: true
+  webui_env: JDWEB_ENABLED
+  webui_unit: restart
 runtime:
   kind: systemd
   service_template: jdownloader@.service

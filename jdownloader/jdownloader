@@ -11,18 +11,14 @@ readonly _WEB_REPO="krate-apps/jdweb2"
 
 _add() {
 	zenfw::dependency::apt::install_inline "openjdk-21-jre-headless" || true
-	zenfw::verify::command java || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.java_binary_missing_after_apt_install" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
-	}
-	_prepare_node
-	_fetch_jar
+	zenfw::verify::command java || { printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.java_binary_missing_after_apt_install" "${app_name}")" >&2; return 1; }
 	_provision
 	_config
 }
 
 _config() {
-	local config_dir="${data_dir}/cfg" default_port api_port session_secret data_key media_root
+	local config_dir="${data_dir}/cfg" api_port session_secret data_key media_root f
+	local settings marker
 	mkdir -p "${config_dir}" "${install_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	if [[ -d "${install_dir}/cfg" && ! -L "${install_dir}/cfg" ]]; then
@@ -34,49 +30,40 @@ _config() {
 	rm -rf "${install_dir}/cfg"
 	ln -sfn "${config_dir}" "${install_dir}/cfg"
 
-	default_port="${service_default_port//[^0-9]/}"
-	api_port="${service_ssl_port//[^0-9]/}"
-	: "${default_port:?}" "${api_port:?}"
+	api_port="${ssl_port}"
+	: "${api_port:?}"
 
-	# Preserve secrets across service::generate (rewrites the env file from the manifest).
-	session_secret="$(zenfw::fs::env::get "${env_file}" "JDWEB2_SESSION_SECRET" 2>/dev/null || true)"
-	data_key="$(zenfw::fs::env::get "${env_file}" "JDWEB2_DATA_KEY" 2>/dev/null || true)"
+	session_secret="$(zenfw::fs::env::get "${env_file}" "JDWEB2_SESSION_SECRET" optional)"
+	data_key="$(zenfw::fs::env::get "${env_file}" "JDWEB2_DATA_KEY" optional)"
 	[[ -n "${session_secret}" ]] || session_secret="$(openssl rand -hex 32)"
 	[[ -n "${data_key}" ]] || data_key="$(openssl rand -hex 32)"
 
 	media_root="/home/${username}/medias/jdownloader"
-	mkdir -p \
-		"${media_root}/staging/downloads" \
-		"${media_root}/staging/movies" \
-		"${media_root}/staging/shows" \
-		"${media_root}/library/movies" \
-		"${media_root}/library/shows" \
-		"${media_root}/library/other"
+	mkdir -p "${media_root}/staging/"{downloads,movies,shows} "${media_root}/library/"{movies,shows,other}
 	zenfw::permission::read_exec::set "${media_root}" "${username}" "${username}"
 
 	zenfw::service::generate "${app_name}" false false
 	[[ -f "${env_file}" ]] || : >"${env_file}"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_HOST" "127.0.0.1"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_PORT" "${default_port}"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_BASE_PATH" "${url_base%/}"
-	zenfw::fs::env::set "${env_file}" "JD_API_PORT" "${api_port}"
-	zenfw::fs::env::set "${env_file}" "JD_API_URL" "http://127.0.0.1:${api_port}"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_DB_PATH" "${data_dir}/jdweb.sqlite"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_STAGING_DIR" "${media_root}/staging"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_MOVIES_DIR" "${media_root}/library/movies"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_SHOWS_DIR" "${media_root}/library/shows"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_OTHER_DIR" "${media_root}/library/other"
-	zenfw::fs::env::set "${env_file}" "XDG_DOWNLOAD_DIR" "${media_root}/staging/downloads"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_SESSION_SECRET" "${session_secret}"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_DATA_KEY" "${data_key}"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_USER" "${username}"
-	zenfw::fs::env::set "${env_file}" "JDWEB2_PASSWORD" "${user_password}"
-	zenfw::fs::env::set "${env_file}" "NODE_ENV" "production"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_HOST" "127.0.0.1"; zenfw::fs::env::set "${env_file}" "JDWEB2_PORT" "${default_port}"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_BASE_PATH" "${url_base%/}"; zenfw::fs::env::set "${env_file}" "JD_API_PORT" "${api_port}"
+	zenfw::fs::env::set "${env_file}" "JD_API_URL" "http://127.0.0.1:${api_port}"; zenfw::fs::env::set "${env_file}" "JDWEB2_DB_PATH" "${data_dir}/jdweb.sqlite"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_STAGING_DIR" "${media_root}/staging"; zenfw::fs::env::set "${env_file}" "JDWEB2_MOVIES_DIR" "${media_root}/library/movies"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_SHOWS_DIR" "${media_root}/library/shows"; zenfw::fs::env::set "${env_file}" "JDWEB2_OTHER_DIR" "${media_root}/library/other"
+	zenfw::fs::env::set "${env_file}" "XDG_DOWNLOAD_DIR" "${media_root}/staging/downloads"; zenfw::fs::env::set "${env_file}" "JDWEB2_SESSION_SECRET" "${session_secret}"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_DATA_KEY" "${data_key}"; zenfw::fs::env::set "${env_file}" "JDWEB2_USER" "${username}"
+	zenfw::fs::env::set "${env_file}" "JDWEB2_PASSWORD" "${user_password}"; zenfw::fs::env::set "${env_file}" "NODE_ENV" "production"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 
-	_write_remote_api_config "${config_dir}" "${api_port}"
-	_disable_myjd "${config_dir}"
-	_write_download_folder "${config_dir}"
+	settings="${config_dir}/org.jdownloader.api.RemoteAPIConfig.json"
+	printf '%s\n' '{' '  "deprecatedapienabled": true,' '  "deprecatedapilocalhostonly": true,' \
+		"  \"deprecatedapiport\": ${api_port}" '}' >"${settings}"
+	zenfw::permission::private::set "${settings}" "${username}" "${username}"
+	settings="${config_dir}/org.jdownloader.api.myjdownloader.MyJDownloaderSettings.json"
+	printf '%s\n' '{' '  "autoconnectenabledv2": false,' '  "email": null,' '  "password": null' '}' >"${settings}"
+	zenfw::permission::private::set "${settings}" "${username}" "${username}"
+	settings="${config_dir}/org.jdownloader.settings.GeneralSettings.json"
+	printf '%s\n' '{' "  \"defaultdownloadfolder\": \"/home/${username}/medias/jdownloader/staging/downloads\"" '}' >"${settings}"
+	zenfw::permission::private::set "${settings}" "${username}" "${username}"
 	zenfw::vault::save "${username}.${app_name}" "${user_password}" application 2>/dev/null || true
 
 	install -m 0755 "${app_dir}/jdownloader-run" "${install_dir}/jdownloader-run"
@@ -86,9 +73,21 @@ _config() {
 	[[ -e "${install_dir}/jdweb/server/dist/index.js" ]] &&
 		zenfw::permission::exec_exec::set "${install_dir}/jdweb/server/dist/index.js" "${username}" "${username}"
 
-	# First-run bootstrap: JD updates itself and writes cfg under WorkingDirectory (install_dir).
-	_bootstrap_once
-	_write_download_folder "${config_dir}"
+	marker="${install_dir}/.krate_bootstrapped"
+	if [[ ! -f "${marker}" ]]; then
+		[[ -f "${install_dir}/JDownloader.jar" ]] || return 1
+		zenfw::status::info "first-run update (45s cap)"
+		zenfw::workspace::user::run "${username}" "${install_dir}" \
+			"XDG_DOWNLOAD_DIR='/home/${username}/medias/jdownloader/staging/downloads' \
+			timeout --foreground --kill-after=5 45 java -Djava.awt.headless=true -jar JDownloader.jar -norestart \
+			>>'${data_dir}/bootstrap.log' 2>&1 || true" || true
+		pkill -u "${username}" -f "${install_dir}/JDownloader.jar" 2>/dev/null || true
+		touch "${marker}"
+		zenfw::permission::read_exec::set "${marker}" "${username}" "${username}"
+	fi
+	settings="${config_dir}/org.jdownloader.settings.GeneralSettings.json"
+	printf '%s\n' '{' "  \"defaultdownloadfolder\": \"/home/${username}/medias/jdownloader/staging/downloads\"" '}' >"${settings}"
+	zenfw::permission::private::set "${settings}" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
 }
@@ -96,71 +95,44 @@ _config() {
 _update() {
 	zenfw::service::manage stop "${service_unit}"
 	zenfw::dependency::apt::install_inline "openjdk-21-jre-headless" || true
-	_prepare_node
-	_fetch_jar
 	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
-_prepare_node() {
+_provision() {
 	local pnpm_home="/home/${username}/.local/share/pnpm"
+	local base asset jar_url jdweb_dir="${install_dir}/jdweb" build_env ver
 	zenfw::workspace::pnpm::prepare "${username}"
 	zenfw::workspace::user::run "${username}" "/home/${username}" \
 		"export PNPM_HOME='${pnpm_home}'; \
 		export PATH=\"\${PNPM_HOME}/bin:\${PNPM_HOME}:/usr/local/bin:/usr/bin:/bin\"; \
 		/usr/local/bin/pnpm runtime set node '${_NODE_VERSION}' -g; \
 		test -x \"\${PNPM_HOME}/bin/node\""
-}
-
-_fetch_jar() {
-	local base asset jar_url
 	base="$(app::cfg install.release.base)"
 	asset="$(app::cfg install.release.asset)"
-	[[ -n "${base}" && -n "${asset}" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.install_release_base_asset_missing_in_manifest" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
-	}
+	[[ -n "${base}" && -n "${asset}" ]] || { printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.install_release_base_asset_missing_in_manifest" "${app_name}")" >&2; return 1; }
 	jar_url="${base%/}/${asset}"
 	/usr/bin/install -d -m 0755 -o "${username}" -g "${username}" "${install_dir}"
 	if [[ ! -f "${install_dir}/JDownloader.jar" ]]; then
-		# installer.jdownloader.org serves a static .jar; release::fetch_file needs GitHub assets.
-		if ! app::release::fetch_file "${asset}" "${install_dir}/JDownloader.jar" "url:${base%/}/" 2>/dev/null; then
+		app::release::fetch_file "${asset}" "${install_dir}/JDownloader.jar" "url:${base%/}/" 2>/dev/null || \
 			curl -fsSL -L -o "${install_dir}/JDownloader.jar" "${jar_url}" || {
-				printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.jdownloader.failed_to_download_jdownloader_jar_from" "${app_name}" "${jar_url}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-				return 1
-			}
-		fi
+			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.jdownloader.failed_to_download_jdownloader_jar_from" "${app_name}" "${jar_url}")" >&2
+			return 1
+		}
 	fi
-	[[ -f "${install_dir}/JDownloader.jar" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.jdownloader.jdownloader_jar_missing_under" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
-	}
+	[[ -f "${install_dir}/JDownloader.jar" ]] || { printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.jdownloader.jdownloader_jar_missing_under" "${app_name}" "${install_dir}")" >&2; return 1; }
 	zenfw::permission::read_exec::set "${install_dir}/JDownloader.jar" "${username}" "${username}"
-}
-
-_provision() {
-	local jdweb_dir="${install_dir}/jdweb" build_env ver
-	# Keep JDownloader.jar / self-update files; only refresh jdweb (+ legacy static UI).
 	rm -rf "${jdweb_dir}" "${install_dir}/web-dist" "${install_dir}/web-src"
 	mkdir -p "${jdweb_dir}"
 	if ! app::release::get "${jdweb_dir}" "${_WEB_REPO}" source; then
 		rm -rf "${jdweb_dir}"
-		zenfw::git::clone "${_WEB_REPO}" "${jdweb_dir}" main
+		zenfw::git::clone "${_WEB_REPO}" "${jdweb_dir}" main false replace
 	fi
-	[[ -f "${jdweb_dir}/package.json" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.install_release_base_asset_missing_in_manifest" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
-	}
-	cat >"${jdweb_dir}/.npmrc" <<EOF
-engine-strict=false
-strict-dep-builds=false
-block-exotic-subdeps=false
-use-node-version=${_NODE_VERSION}
-manage-package-manager-versions=true
-fund=false
-audit=false
-EOF
+	[[ -f "${jdweb_dir}/package.json" ]] || { printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.install_release_base_asset_missing_in_manifest" "${app_name}")" >&2; return 1; }
+	printf '%s\n' 'engine-strict=false' 'strict-dep-builds=false' 'block-exotic-subdeps=false' \
+		"use-node-version=${_NODE_VERSION}" 'manage-package-manager-versions=true' 'fund=false' 'audit=false' \
+		>"${jdweb_dir}/.npmrc"
 	zenfw::permission::read_exec::set "${jdweb_dir}" "${username}" "${username}"
 	build_env="PNPM_HOME=/home/${username}/.local/share/pnpm CI=true HUSKY=0 NODE_ENV=production"
 	zenfw::workspace::node::build "${jdweb_dir}" "${username}" build "${build_env}"
@@ -174,57 +146,4 @@ EOF
 	[[ -n "${ver}" ]] && app::version::set "${ver}"
 	install -m 0755 "${app_dir}/jdownloader-run" "${install_dir}/jdownloader-run"
 	zenfw::permission::exec_exec::set "${install_dir}/jdownloader-run" "${username}" "${username}"
-}
-
-# JD self-updates on first start. A bare `timeout` cannot kill the forked JVM, so
-# user::run sat until its 2h cap. One short SIGKILL-backed pass, then systemd.
-_bootstrap_once() {
-	local marker="${install_dir}/.krate_bootstrapped"
-	[[ -f "${marker}" ]] && return 0
-	[[ -f "${install_dir}/JDownloader.jar" ]] || return 1
-	zenfw::status::info "first-run update (45s cap)"
-	zenfw::workspace::user::run "${username}" "${install_dir}" \
-		"XDG_DOWNLOAD_DIR='/home/${username}/medias/jdownloader/staging/downloads' \
-		timeout --foreground --kill-after=5 45 java -Djava.awt.headless=true -jar JDownloader.jar -norestart \
-		>>'${data_dir}/bootstrap.log' 2>&1 || true" || true
-	pkill -u "${username}" -f "${install_dir}/JDownloader.jar" 2>/dev/null || true
-	touch "${marker}"
-	zenfw::permission::read_exec::set "${marker}" "${username}" "${username}"
-}
-
-_write_remote_api_config() {
-	local config_dir="${1:?}" port="${2:?}"
-	local settings="${config_dir}/org.jdownloader.api.RemoteAPIConfig.json"
-	cat >"${settings}" <<EOF
-{
-  "deprecatedapienabled": true,
-  "deprecatedapilocalhostonly": true,
-  "deprecatedapiport": ${port}
-}
-EOF
-	zenfw::permission::private::set "${settings}" "${username}" "${username}"
-}
-
-# JD persists this JSON; XDG_DOWNLOAD_DIR alone is ignored once the key exists.
-_write_download_folder() {
-	local settings="${1:?}/org.jdownloader.settings.GeneralSettings.json"
-	cat >"${settings}" <<EOF
-{
-  "defaultdownloadfolder": "/home/${username}/medias/jdownloader/staging/downloads"
-}
-EOF
-	zenfw::permission::private::set "${settings}" "${username}" "${username}"
-}
-
-_disable_myjd() {
-	local config_dir="${1:?}"
-	local settings="${config_dir}/org.jdownloader.api.myjdownloader.MyJDownloaderSettings.json"
-	cat >"${settings}" <<'EOF'
-{
-  "autoconnectenabledv2": false,
-  "email": null,
-  "password": null
-}
-EOF
-	zenfw::permission::private::set "${settings}" "${username}" "${username}"
 }
