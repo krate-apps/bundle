@@ -7,18 +7,16 @@
 set -euo pipefail
 
 _add() {
-	_fetch_and_build
+	_provision
 	zenfw::service::generate "${app_name}" true false
 	_config
 	zenfw::vault::save "${username}.${app_name}" "${user_password}" application
 }
 
 _config() {
-	local default_port conf_dir conf_file uri_prefix
+	local conf_dir conf_file uri_prefix
 	mkdir -p "${data_dir}/configs" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	conf_dir="${data_dir}/configs"
 	conf_file="${conf_dir}/znc.conf"
 	uri_prefix="${url_base}"
@@ -41,27 +39,25 @@ _config() {
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_fetch_and_build
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
-_fetch_and_build() {
+_provision() {
 	local src build work
 	work="${temp_dir:-}"
 	[[ -n "${work}" ]] || work="$(app::cfg install.layout.temp_dir)"
 	[[ -n "${work}" ]] || work="/tmp/${app_name}-${username}"
 	src="${work}/src"
 	build="${work}/build"
-	rm -rf "${src}" "${build}" "${install_dir:?}"
-	mkdir -p "${src}" "${install_dir}"
-	zenfw::git::clone "${app_repo}" "${src}" "$(app::update_branch)" true
+	zenfw::git::clone "${app_repo}" "${src}" "$(app::update_branch)" true replace
 	zenfw::workspace::cmake::install "${src}" "${install_dir}" "" "${build}" || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.cmake_install_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.cmake_install_failed" "${app_name}")" >&2
 		return 1
 	}
 	[[ -x "${install_dir}/bin/znc" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.znc.znc_missing_at_bin_znc" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.znc.znc_missing_at_bin_znc" "${app_name}" "${install_dir}")" >&2
 		return 1
 	}
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
