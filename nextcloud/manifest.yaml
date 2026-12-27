@@ -6,6 +6,8 @@ proxy:
   mode: php_subpath
   app_auth: true
   document_root: /opt/%i/nextcloud
+  php_pool: nextcloud
+  php_pool_scope: user
 dependencies:
   apt:
     common:
