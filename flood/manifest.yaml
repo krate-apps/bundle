@@ -1,5 +1,8 @@
 id: flood
 multi_user: true
+proxy:
+  webui_toggle: true
+  webui_unit: stop
 runtime:
   kind: systemd
   service_template: flood@.service
