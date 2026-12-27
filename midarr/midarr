@@ -8,72 +8,90 @@ set -euo pipefail
 
 _add() {
 	rm -rf "${install_dir:?}" 2>/dev/null || true
-	_sync_tree
+	zenfw::verify::command mix || zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.mix_elixir_missing_after_apt_install_postgres_elix_594a7269" "${app_name}")"
+	zenfw::service::manage enable postgresql || true
+	zenfw::service::manage start postgresql || true
+	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" false replace
+	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	_provision
 	_config
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
 	rm -rf "${install_dir:?}"/* "${install_dir:?}"/.[!.]* 2>/dev/null || true
-	_sync_tree
+	zenfw::verify::command mix || zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.mix_elixir_missing_after_apt_install_postgres_elix_594a7269" "${app_name}")"
+	zenfw::service::manage enable postgresql || true
+	zenfw::service::manage start postgresql || true
+	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" false replace
+	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	_provision
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 	_config
 }
 
-# APT (elixir/erlang/postgres) comes from the manifest via lifecycle.
-_sync_tree() {
-	zenfw::verify::command mix || zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.mix_elixir_missing_after_apt_install_postgres_elix_594a7269" "${app_name}")"
-	zenfw::service::manage enable postgresql || true
-	zenfw::service::manage start postgresql || true
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	_provision
-}
-
 _config() {
-	local default_port db_name db_pass admin_email admin_name admin_password
-	local mix_cmd secret wired=0
+	local db_name db_pass admin_email admin_name admin_password
+	local mix_cmd secret wired=0 prefix siblings app sibling_env port apikey vault_pass
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	db_name="midarr_${username}"
-	db_pass=""; [[ -f "${env_file}" ]] && db_pass="$(zenfw::fs::env::get "${env_file}" "DB_PASSWORD" 2>/dev/null || true)"
+	db_pass=""; [[ -f "${env_file}" ]] && db_pass="$(zenfw::fs::env::get "${env_file}" "DB_PASSWORD" optional)"
 	[[ -n "${db_pass}" ]] || db_pass="$(openssl rand -hex 16)"
-	_ensure_postgres_db "${db_name}" "${db_pass}"
-	zenfw::fs::env::set "${env_file}" "PORT" "${default_port}"
-	zenfw::fs::env::set "${env_file}" "PHX_HOST" "127.0.0.1"
-	zenfw::fs::env::set "${env_file}" "MIX_ENV" "prod"
-	zenfw::fs::env::set "${env_file}" "DB_HOSTNAME" "127.0.0.1"
-	zenfw::fs::env::set "${env_file}" "DB_USERNAME" "${username}"
-	zenfw::fs::env::set "${env_file}" "DB_PASSWORD" "${db_pass}"
+	if ! id -u postgres >/dev/null 2>&1; then
+		zenfw::status::warn "$(zenfw::intl::trans "lifecycle.error.midarr.postgres_system_user_missing_set_db_in_to_an_exist_b9933b4f" "${app_name}" "${env_file}")"
+	else
+		su -s /bin/bash postgres -c "psql -tAc \"SELECT 1 FROM pg_roles WHERE rolname='${username}'\"" 2>/dev/null | grep -q 1 || \
+			su -s /bin/bash postgres -c "createuser --no-superuser '${username}'" 2>/dev/null || \
+			su -s /bin/bash postgres -c "psql -c \"CREATE ROLE \\\"${username}\\\" LOGIN NOSUPERUSER\"" 2>/dev/null || true
+		if [[ -n "${db_pass}" ]] && ! su -s /bin/bash postgres -c \
+			"psql -v ON_ERROR_STOP=1 -c \"ALTER ROLE \\\"${username}\\\" WITH NOSUPERUSER PASSWORD '${db_pass}'\"" >/dev/null; then
+			zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.failed_to_configure_postgresql_role" "${app_name}" "${username}")"
+		fi
+		su -s /bin/bash postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='${db_name}'\"" 2>/dev/null | grep -q 1 || \
+			su -s /bin/bash postgres -c "createdb -O '${username}' '${db_name}'" 2>/dev/null || true
+	fi
+	zenfw::fs::env::set "${env_file}" "PORT" "${default_port}"; zenfw::fs::env::set "${env_file}" "PHX_HOST" "127.0.0.1"
+	zenfw::fs::env::set "${env_file}" "MIX_ENV" "prod"; zenfw::fs::env::set "${env_file}" "DB_HOSTNAME" "127.0.0.1"
+	zenfw::fs::env::set "${env_file}" "DB_USERNAME" "${username}"; zenfw::fs::env::set "${env_file}" "DB_PASSWORD" "${db_pass}"
 	zenfw::fs::env::set "${env_file}" "DB_DATABASE" "${db_name}"
-	secret=""; [[ -f "${env_file}" ]] && secret="$(zenfw::fs::env::get "${env_file}" "SECRET_KEY_BASE" 2>/dev/null || true)"
+	secret=""; [[ -f "${env_file}" ]] && secret="$(zenfw::fs::env::get "${env_file}" "SECRET_KEY_BASE" optional)"
 	[[ -n "${secret}" ]] || zenfw::fs::env::set "${env_file}" "SECRET_KEY_BASE" "$(openssl rand -hex 64)"
-	admin_email="$(zenfw::fs::env::get "${env_file}" "SETUP_ADMIN_EMAIL" 2>/dev/null || true)"
-	admin_name="$(zenfw::fs::env::get "${env_file}" "SETUP_ADMIN_NAME" 2>/dev/null || true)"
-	admin_password="$(zenfw::fs::env::get "${env_file}" "SETUP_ADMIN_PASSWORD" 2>/dev/null || true)"
+	admin_email="$(zenfw::fs::env::get "${env_file}" "SETUP_ADMIN_EMAIL" optional)"
+	admin_name="$(zenfw::fs::env::get "${env_file}" "SETUP_ADMIN_NAME" optional)"
+	admin_password="$(zenfw::fs::env::get "${env_file}" "SETUP_ADMIN_PASSWORD" optional)"
 	[[ -n "${admin_email}" && "${admin_email}" != "admin@localhost" ]] || admin_email="${username}@localhost"
 	[[ -n "${admin_name}" && "${admin_name}" != "admin" ]] || admin_name="${username}"
 	[[ -n "${admin_password}" && "${admin_password}" != "changeme-please" ]] || admin_password="${user_password}"
 	zenfw::fs::env::set "${env_file}" "SETUP_ADMIN_EMAIL" "${admin_email}"
 	zenfw::fs::env::set "${env_file}" "SETUP_ADMIN_NAME" "${admin_name}"
 	zenfw::fs::env::set "${env_file}" "SETUP_ADMIN_PASSWORD" "${admin_password}"
-	# Manifest require_any: one Radarr or Sonarr family instance is enough.
-	if _wire_sibling RADARR RADARR radarr radarr4k; then
-		wired=1
-	else
-		_unset_sibling RADARR
-	fi
-	if _wire_sibling SONARR SONARR sonarr sonarr4k; then
-		wired=1
-	else
-		_unset_sibling SONARR
-	fi
+	for prefix in RADARR SONARR; do
+		wired_one=0
+		[[ "${prefix}" == "RADARR" ]] && siblings="radarr radarr4k" || siblings="sonarr sonarr4k"
+		for app in ${siblings}; do
+			sibling_env="/home/${username}/.krate/applications/${app}.env"
+			[[ -f "${sibling_env}" ]] || continue
+			port="$(zenfw::fs::env::get "${sibling_env}" "${prefix}__SERVER__PORT" optional)"
+			apikey="$(zenfw::fs::env::get "${sibling_env}" "${prefix}__AUTH__APIKEY" optional)"
+			port="$(zenfw::software::port::digits "${port}" 2>/dev/null || true)"
+			[[ -n "${port}" && -n "${apikey}" ]] || continue
+			zenfw::fs::env::set "${env_file}" "${prefix}_BASE_URL" "http://127.0.0.1:${port}"
+			zenfw::fs::env::set "${env_file}" "${prefix}_API_KEY" "${apikey}"
+			wired_one=1; break
+		done
+		if [[ "${wired_one}" -eq 1 ]]; then
+			wired=1
+		else
+			[[ -f "${env_file}" ]] && sed -i -E "/^${prefix}_BASE_URL=/d;/^${prefix}_API_KEY=/d" "${env_file}" || true
+		fi
+	done
 	[[ "${wired}" -eq 1 ]] || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.radarr_or_sonarr_sibling_missing" "${app_name}")"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
-	_secure
+	vault_pass="$(zenfw::fs::env::get "${env_file}" "SETUP_ADMIN_PASSWORD" optional)"
+	[[ -n "${vault_pass}" ]] || vault_pass="${user_password:-}"
+	[[ -n "${vault_pass}" ]] && zenfw::vault::save "${username}.${app_name}" "${vault_pass}" application 2>/dev/null || true
 	mix_cmd="export MIX_HOME='/home/${username}/.mix' HEX_HOME='/home/${username}/.hex' MIX_ENV=prod;"
 	mix_cmd+=" set -a; [ -f '${env_file}' ] && . '${env_file}'; set +a;"
 	zenfw::workspace::user::run "${username}" "${install_dir}" \
@@ -86,64 +104,13 @@ _config() {
 	zenfw::service::manage start "${service_unit}"
 }
 
-_wire_sibling() {
-	local prefix="${1:?}" env_prefix="${2:?}"
-	shift 2
-	local app sibling_env port apikey
-	for app in "$@"; do
-		sibling_env="/home/${username}/.krate/applications/${app}.env"
-		[[ -f "${sibling_env}" ]] || continue
-		port="$(zenfw::fs::env::get "${sibling_env}" "${env_prefix}__SERVER__PORT" 2>/dev/null || true)"
-		apikey="$(zenfw::fs::env::get "${sibling_env}" "${env_prefix}__AUTH__APIKEY" 2>/dev/null || true)"
-		port="${port//[^0-9]/}"
-		[[ -n "${port}" && -n "${apikey}" ]] || continue
-		zenfw::fs::env::set "${env_file}" "${prefix}_BASE_URL" "http://127.0.0.1:${port}"
-		zenfw::fs::env::set "${env_file}" "${prefix}_API_KEY" "${apikey}"
-		return 0
-	done
-	return 1
-}
-
-_unset_sibling() {
-	local prefix="${1:?}"
-	[[ -f "${env_file}" ]] || return 0
-	sed -i -E "/^${prefix}_BASE_URL=/d;/^${prefix}_API_KEY=/d" "${env_file}" || true
-}
-
 _remove() {
 	local db_name="midarr_${username}"
-	# Lifecycle runs _remove before it stops the unit; dropdb fails while
-	# Phoenix still holds a session on the instance database.
 	zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
 	if id -u postgres >/dev/null 2>&1; then
 		su -s /bin/bash postgres -c "dropdb --if-exists '${db_name}'" >/dev/null 2>&1 || true
 	fi
 	rm -rf "/home/${username}/.mix" "/home/${username}/.hex"
-}
-
-_secure() {
-	local p
-	p="$(zenfw::fs::env::get "${env_file}" "SETUP_ADMIN_PASSWORD" 2>/dev/null || true)"
-	[[ -n "${p}" ]] || p="${user_password:-}"
-	[[ -n "${p}" ]] || return 0
-	zenfw::vault::save "${username}.${app_name}" "${p}" application 2>/dev/null || true
-}
-
-_ensure_postgres_db() {
-	local db_name="${1:?}" db_pass="${2:-}"
-	if ! id -u postgres >/dev/null 2>&1; then
-		zenfw::status::warn "$(zenfw::intl::trans "lifecycle.error.midarr.postgres_system_user_missing_set_db_in_to_an_exist_b9933b4f" "${app_name}" "${env_file}")"
-		return 0
-	fi
-	su -s /bin/bash postgres -c "psql -tAc \"SELECT 1 FROM pg_roles WHERE rolname='${username}'\"" 2>/dev/null | grep -q 1 || \
-		su -s /bin/bash postgres -c "createuser --no-superuser '${username}'" 2>/dev/null || \
-		su -s /bin/bash postgres -c "psql -c \"CREATE ROLE \\\"${username}\\\" LOGIN NOSUPERUSER\"" 2>/dev/null || true
-	if [[ -n "${db_pass}" ]] && ! su -s /bin/bash postgres -c \
-		"psql -v ON_ERROR_STOP=1 -c \"ALTER ROLE \\\"${username}\\\" WITH NOSUPERUSER PASSWORD '${db_pass}'\"" >/dev/null; then
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.failed_to_configure_postgresql_role" "${app_name}" "${username}")"
-	fi
-	su -s /bin/bash postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='${db_name}'\"" 2>/dev/null | grep -q 1 || \
-		su -s /bin/bash postgres -c "createdb -O '${username}' '${db_name}'" 2>/dev/null || true
 }
 
 _provision() {
@@ -157,88 +124,11 @@ _provision() {
 	[[ -f "${app_js}" ]] && sed -i -e "s|new Socket(\"/socket\"|new Socket(\"${url_base}/socket\"|" \
 		-e "s|new LiveSocket(\"/live\"|new LiveSocket(\"${url_base}/live\"|" "${app_js}"
 	[[ -f "${root_layout}" ]] && sed -i "s|href=\"/|href=\"${url_base}/|g" "${root_layout}"
-	_patch_optional_indexes
+	python3 "${app_dir}/lib/patch_siblings.py" "${install_dir}"
 	for f in "${install_dir}/config/"{runtime,dev,prod}.exs; do
 		[[ -f "${f}" ]] && sed -i 's/ip: {0, 0, 0, 0, 0, 0, 0, 0}/ip: {127, 0, 0, 1}/g; s/ip: {0, 0, 0, 0}/ip: {127, 0, 0, 1}/g' "${f}" || true
 	done
-	mkdir -p "/home/${username}/.mix" "/home/${username}/.hex"
-	zenfw::permission::read_exec::set "/home/${username}/.mix" "${username}" "${username}"
-	zenfw::permission::read_exec::set "/home/${username}/.hex" "${username}" "${username}"
-	mix_cmd="export MIX_HOME='/home/${username}/.mix' HEX_HOME='/home/${username}/.hex' MIX_ENV=prod; export PATH=\"\$PATH\";"
-	zenfw::workspace::user::run "${username}" "${install_dir}" \
-		"${mix_cmd} mix local.hex --force && mix local.rebar --force" || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.mix_local_hex_rebar_failed" "${app_name}")"
-	zenfw::workspace::user::run "${username}" "${install_dir}" "${mix_cmd} mix deps.get" || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.mix_deps_get_failed" "${app_name}")"
-	if [[ -f "${install_dir}/assets/package.json" ]]; then
-		printf '%s\n' 'engine-strict=false' 'fund=false' 'audit=false' \
-			'use-node-version=22.19.0' 'manage-package-manager-versions=true' \
-			>"${install_dir}/assets/.npmrc"
-		package="${install_dir}/assets/package.json"
-		if ! grep -q '"krate:ready"' "${package}"; then
-			if grep -q '"scripts"[[:space:]]*:' "${package}"; then
-				sed -i 's/"scripts"[[:space:]]*:[[:space:]]*{/"scripts": {\n    "krate:ready": "true",/' "${package}"
-			else
-				sed -i '/"dependencies"[[:space:]]*:/i\  "scripts": {"krate:ready": "true"},' "${package}"
-			fi
-		fi
-		zenfw::workspace::pnpm::prepare "${username}"
-		zenfw::workspace::node::build "${install_dir}/assets" "${username}" krate:ready \
-			"PNPM_HOME=/home/${username}/.local/share/pnpm CI=true" || true
-	fi
-	shopt -s nullglob
-	for f in "${install_dir}/mix.exs" "${install_dir}/config/"*.exs; do
-		[[ -f "${f}" ]] && sed -i -e 's/cmd: "npm"/cmd: "pnpm"/g' -e 's/\bnpm install\b/pnpm install/g' \
-			-e 's/\bnpm run\b/pnpm run/g' "${f}" || true
-	done
-	shopt -u nullglob
-	mix_cmd+=" export PATH='/usr/local/bin:/home/${username}/.local/share/pnpm:/usr/bin:/bin';"
-	pkill -u "${username}" -f 'mix (deps.compile|compile|assets)' 2>/dev/null || true
-	pkill -u "${username}" -f 'rebar3' 2>/dev/null || true
-	sleep 1
-	rm -f "${install_dir}/_build/.lock" "${install_dir}/_build/prod/.lock" 2>/dev/null || true
-	zenfw::workspace::user::run "${username}" "${install_dir}" \
-		"set -euo pipefail; ${mix_cmd} mix deps.compile; mix assets.deploy || true; mix compile" || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.midarr.mix_compile_failed" "${app_name}")"
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-}
-
-# SeriesIndex/MoviesIndex call Hackney at boot. A missing sibling leaves the
-# base URL empty and the VM exits before Phoenix listens.
-_patch_optional_indexes() {
-	python3 - "${install_dir}" <<'PY'
-from pathlib import Path
-import sys
-
-root = Path(sys.argv[1])
-
-def patch(path: Path, env_base: str, env_key: str) -> None:
-    if not path.is_file():
-        return
-    text = path.read_text(encoding="utf-8")
-    needle = f'System.get_env("{env_base}")'
-    if "krate_optional_sibling" in text or needle not in text:
-        return
-    old = f'''  def get(url) do
-    HTTPoison.get("#{{System.get_env("{env_base}")}}/api/v3/#{{url}}", %{{
-      "X-Api-Key" => System.get_env("{env_key}")
-    }})'''
-    new = f'''  def get(url) do
-    # krate_optional_sibling
-    base = System.get_env("{env_base}")
-    key = System.get_env("{env_key}")
-    if base in [nil, ""] or key in [nil, ""] do
-      {{:error, :missing_sibling}}
-    else
-      HTTPoison.get("#{{base}}/api/v3/#{{url}}", %{{
-        "X-Api-Key" => key
-      }})
-    end'''
-    if old not in text:
-        raise SystemExit(f"unexpected get/1 in {path}")
-    path.write_text(text.replace(old, new, 1), encoding="utf-8")
-
-patch(root / "lib/media_server/movies_index.ex", "RADARR_BASE_URL", "RADARR_API_KEY")
-patch(root / "lib/media_server/series_index.ex", "SONARR_BASE_URL", "SONARR_API_KEY")
-PY
+	# shellcheck source=/dev/null
+	. "${app_dir}/lib/build.sh"
+	midarr_build
 }
