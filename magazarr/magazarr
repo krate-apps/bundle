@@ -17,9 +17,7 @@ _add() {
 }
 
 _config() {
-	local default_port config_dir library_dir settings_file
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
+	local config_dir library_dir settings_file
 	config_dir="${data_dir}/config"
 	library_dir="${data_dir}/library"
 	mkdir -p "${config_dir}" "${library_dir}" "$(dirname "${env_file}")"
@@ -67,12 +65,12 @@ _provision_runtime() {
 	if [[ -f "${install_dir}/uv.lock" ]]; then
 		zenfw::workspace::user::run "${username}" "${install_dir}" "UV_PYTHON=3.12 uv sync --frozen" || \
 			zenfw::workspace::user::run "${username}" "${install_dir}" "UV_PYTHON=3.12 uv sync" || {
-			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}")" >&2
 			return 1
 		}
 	else
 		zenfw::workspace::user::run "${username}" "${install_dir}" "UV_PYTHON=3.12 uv sync" || {
-			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}")" >&2
 			return 1
 		}
 	fi
@@ -86,7 +84,7 @@ _seed_settings() {
 	local settings_file="${1:?}" library_dir="${2:?}"
 	local quasarr_env quasarr_port quasarr_url quasarr_key=""
 	quasarr_env="/home/${username}/.krate/applications/quasarr.env"
-	quasarr_port="$(zenfw::fs::env::get "${quasarr_env}" "PORT" 2>/dev/null | tr -cd '0-9' || true)"
+	quasarr_port="$(zenfw::software::port::digits "$(zenfw::fs::env::get "${quasarr_env}" "PORT" optional)" 2>/dev/null || true)"
 	[[ -n "${quasarr_port}" ]] && quasarr_url="http://127.0.0.1:${quasarr_port}" || quasarr_url="http://127.0.0.1:8080"
 	# Quasarr prints the API key at first run; optional file under its data dir.
 	if [[ -f "/home/${username}/.config/quasarr/api_key" ]]; then
