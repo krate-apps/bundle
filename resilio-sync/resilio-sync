@@ -6,60 +6,40 @@
 # @description Resilio Sync — linuxserver layout (sync.conf under medias/resilio-sync); binary via official apt or CDN.
 set -euo pipefail
 
-# Official Resilio apt repo (same source as linuxserver/docker-resilio-sync).
 _RESILIO_KEY_URL="https://linux-packages.resilio.com/resilio-sync/key.asc"
 _RESILIO_LIST="/etc/apt/sources.list.d/resilio-sync.list"
 _RESILIO_KEYRING="/usr/share/keyrings/resilio-sync.asc"
-# CDN fallback used by older "btsync" installs / when apt is unavailable.
 
 _add() {
-	_fetch_binary
+	_provision
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
 
-_media_root() {
-	printf '%s\n' "/home/${username}/medias/resilio-sync"
-}
-
-_prepare_media_dirs() {
-	local root sync_root downloads_dir
-	root="$(_media_root)"
+_config() {
+	local sync_port config_file sync_root downloads_dir root ver="" out=""
+	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
+	root="/home/${username}/medias/resilio-sync"
 	sync_root="${root}/sync"
 	downloads_dir="${root}/downloads"
 	mkdir -p "${sync_root}/folders" "${sync_root}/mounted_folders" "${downloads_dir}"
-	# The daemon runs as User=%i; the media root must stay owned by that user.
 	chown "${username}:${username}" "${root}" "${sync_root}" "${downloads_dir}" \
 		"${sync_root}/folders" "${sync_root}/mounted_folders"
-}
-
-_write_version() {
-	local ver="" out=""
-	if [[ -x "${install_dir}/rslsync" ]]; then
-		# rslsync rejects --version (exit 1) but still prints "Resilio Sync X.Y.Z (build)".
-		out="$(zenfw::workspace::user::run "${username}" "${install_dir}" \
-			"'${install_dir}/rslsync' --help" 2>/dev/null || true)"
-		ver="$(printf '%s\n' "${out}" | sed -n 's/.*Resilio Sync[[:space:]]*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
-	fi
-	[[ "${ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || ver=""
-	app::write_version "${ver}" || true
-}
-
-_config() {
-	local default_port sync_port config_file sync_root downloads_dir
-	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
-	_prepare_media_dirs
-	sync_root="$(_media_root)/sync"
-	downloads_dir="$(_media_root)/downloads"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${sync_root}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${downloads_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
-	# P2P listen port (linuxserver uses 55555); keep unique per user next to WebUI.
 	sync_port="$((default_port + 1))"
 	config_file="${data_dir}/sync.conf"
-	_write_config "${config_file}" "${default_port}" "${sync_port}" "${sync_root}" "${downloads_dir}"
+	mkdir -p "$(dirname "${config_file}")"
+	printf '%s\n' '{' "  \"device_name\": \"krate-${username}-resilio-sync\"," \
+		"  \"listening_port\": ${sync_port}," "  \"storage_path\": \"${data_dir}\"," \
+		'  "vendor": "krate",' '  "display_new_version": false,' '  "check_for_updates": false,' \
+		'  "use_upnp": false,' '  "download_limit": 0,' '  "upload_limit": 0,' \
+		'  "directory_root_policy": "belowroot",' "  \"directory_root\": \"${sync_root}/\"," \
+		"  \"files_default_path\": \"${downloads_dir}\"," '  "webui": {' \
+		"    \"listen\": \"127.0.0.1:${default_port}\"," '    "dir_whitelist": [' \
+		"      \"${sync_root}\"," "      \"${sync_root}/folders\"," \
+		"      \"${sync_root}/mounted_folders\"" '    ]' '  }' '}' >"${config_file}"
 	[[ -f "${env_file}" ]] || : >"${env_file}"
 	zenfw::fs::env::set "${env_file}" "RESILIO_WEBUI_PORT" "${default_port}"
 	zenfw::fs::env::set "${env_file}" "RESILIO_SYNC_PORT" "${sync_port}"
@@ -69,30 +49,32 @@ _config() {
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	[[ -e "${install_dir}/rslsync" ]] && zenfw::permission::exec_exec::set "${install_dir}/rslsync" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
-	_write_version
+	if [[ -x "${install_dir}/rslsync" ]]; then
+		out="$(zenfw::workspace::user::run "${username}" "${install_dir}" \
+			"'${install_dir}/rslsync' --help" 2>/dev/null || true)"
+		ver="$(printf '%s\n' "${out}" | sed -n 's/.*Resilio Sync[[:space:]]*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
+	fi
+	[[ "${ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || ver=""
+	app::write_version "${ver}" || true
 	zenfw::service::manage restart "${service_unit}"
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_fetch_binary
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 _remove() {
 	local other=""
-	# Keep the vendor apt source while another instance still uses it.
 	other="$(find /home -mindepth 4 -maxdepth 4 -path '/home/*/.krate/applications/resilio-sync.env' \
 		! -path "/home/${username}/.krate/applications/resilio-sync.env" -print -quit 2>/dev/null || true)"
 	[[ -n "${other}" ]] && return 0
 	rm -f "${_RESILIO_LIST}" "${_RESILIO_KEYRING}"
 	rm -rf /tmp/resilio_dumps
-	# Apt install is only a binary source; drop the vendor package with the last instance.
 	systemctl unmask resilio-sync.service 2>/dev/null || true
 	if dpkg-query -W -f='${Status}' resilio-sync 2>/dev/null | grep -Eq 'ok (installed|config-files)'; then
-		# purge, not remove: apt-get remove leaves conffiles and the vendor data dir.
-		# Wait if another apt process still holds the dpkg lock.
 		DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 purge -y resilio-sync || true
 	fi
 	if ! dpkg-query -W -f='${Status}' resilio-sync 2>/dev/null | grep -q 'install ok installed'; then
@@ -101,121 +83,63 @@ _remove() {
 	fi
 }
 
-_fetch_binary() {
+_provision() {
+	local sys_bin tmpdir extract_root bin base asset license obtained=0
 	mkdir -p "${install_dir}"
-	if _install_from_apt; then
-		:
-	elif _install_from_cdn; then
-		:
-	else
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.resilio-sync.failed_to_obtain_rslsync_apt_cdn" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
+	zenfw::dependency::apt::install_inline "curl ca-certificates gnupg" || true
+	mkdir -p "$(dirname "${_RESILIO_KEYRING}")" "$(dirname "${_RESILIO_LIST}")"
+	if curl -fsSL "${_RESILIO_KEY_URL}" -o "${_RESILIO_KEYRING}"; then
+		printf 'deb [arch=amd64 signed-by=%s] https://linux-packages.resilio.com/resilio-sync/deb resilio-sync non-free\n' \
+			"${_RESILIO_KEYRING}" >"${_RESILIO_LIST}"
+		chmod 644 "${_RESILIO_KEYRING}" "${_RESILIO_LIST}"
+		if zenfw::dependency::apt::update && zenfw::dependency::apt::install_inline "resilio-sync"; then
+			sys_bin="$(command -v rslsync 2>/dev/null || true)"
+			[[ -z "${sys_bin}" && -x /usr/bin/rslsync ]] && sys_bin="/usr/bin/rslsync"
+			if [[ -n "${sys_bin}" && -x "${sys_bin}" ]]; then
+				zenfw::fs::copy "${sys_bin}" "${install_dir}/rslsync"
+				[[ -e "${install_dir}/rslsync" ]] && zenfw::permission::exec_exec::set "${install_dir}/rslsync" "${username}" "${username}"
+				zenfw::service::manage disable resilio-sync.service 2>/dev/null || true
+				zenfw::service::manage stop resilio-sync.service 2>/dev/null || true
+				systemctl mask resilio-sync.service 2>/dev/null || true
+				obtained=1
+			fi
+		fi
+	fi
+	if [[ "${obtained}" -eq 0 ]]; then
+		tmpdir="$(mktemp -d)"
+		base="$(app::cfg install.release.base)"
+		asset="$(app::cfg install.release.asset)"
+		[[ -n "${base}" && -n "${asset}" ]] || {
+			base="https://download-cdn.resilio.com/stable/linux/x64/"
+			asset="resilio-sync_x64.tar.gz"
+		}
+		if ! app::release::get "${tmpdir}/pkg" "url:${base%/}/" "${asset}" >/dev/null 2>&1; then
+			curl -fsSL -L -o "${tmpdir}/${asset}" "${base%/}/${asset}" && \
+				zenfw::fs::archive::extract "${tmpdir}/${asset}" "${tmpdir}/pkg" || {
+				rm -rf "${tmpdir}"
+				printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.resilio-sync.failed_to_obtain_rslsync_apt_cdn" "${app_name}")" >&2
+				return 1
+			}
+		fi
+		extract_root="${tmpdir}/pkg"
+		bin="${extract_root}/rslsync"
+		[[ -f "${bin}" ]] || bin="$(find "${extract_root}" -type f -name rslsync -print -quit 2>/dev/null || true)"
+		[[ -n "${bin}" && -f "${bin}" ]] || {
+			rm -rf "${tmpdir}"
+			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.resilio-sync.failed_to_obtain_rslsync_apt_cdn" "${app_name}")" >&2
+			return 1
+		}
+		zenfw::fs::move "${bin}" "${install_dir}/rslsync"
+		[[ -e "${install_dir}/rslsync" ]] && zenfw::permission::exec_exec::set "${install_dir}/rslsync" "${username}" "${username}"
+		license="${extract_root}/LICENSE.TXT"
+		[[ -f "${license}" ]] || license="$(find "${extract_root}" -type f -name LICENSE.TXT -print -quit 2>/dev/null || true)"
+		[[ -n "${license}" && -f "${license}" ]] && zenfw::fs::copy "${license}" "${install_dir}/LICENSE.TXT"
+		rm -rf "${tmpdir}"
 	fi
 	[[ -x "${install_dir}/rslsync" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.resilio-sync.rslsync_missing_at_rslsync" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.resilio-sync.rslsync_missing_at_rslsync" "${app_name}" "${install_dir}")" >&2
 		return 1
 	}
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	[[ -e "${install_dir}/rslsync" ]] && zenfw::permission::exec_exec::set "${install_dir}/rslsync" "${username}" "${username}"
-}
-
-# Prefer official Resilio .deb like linuxserver/docker-resilio-sync, then copy binary into install_dir.
-_install_from_apt() {
-	local sys_bin
-	_ensure_apt_repo || return 1
-	zenfw::dependency::apt::install_inline "resilio-sync" || return 1
-	sys_bin="$(command -v rslsync 2>/dev/null || true)"
-	[[ -z "${sys_bin}" && -x /usr/bin/rslsync ]] && sys_bin="/usr/bin/rslsync"
-	[[ -n "${sys_bin}" && -x "${sys_bin}" ]] || return 1
-	zenfw::fs::copy "${sys_bin}" "${install_dir}/rslsync"
-	[[ -e "${install_dir}/rslsync" ]] && zenfw::permission::exec_exec::set "${install_dir}/rslsync" "${username}" "${username}"
-	# Vendor unit is system-wide; our templated unit owns per-user instances.
-	zenfw::service::manage disable resilio-sync.service 2>/dev/null || true
-	zenfw::service::manage stop resilio-sync.service 2>/dev/null || true
-	systemctl mask resilio-sync.service 2>/dev/null || true
-	return 0
-}
-
-_ensure_apt_repo() {
-	zenfw::dependency::apt::install_inline "curl ca-certificates gnupg" || true
-	mkdir -p "$(dirname "${_RESILIO_KEYRING}")" "$(dirname "${_RESILIO_LIST}")"
-	curl -fsSL "${_RESILIO_KEY_URL}" -o "${_RESILIO_KEYRING}" || return 1
-	printf 'deb [arch=amd64 signed-by=%s] https://linux-packages.resilio.com/resilio-sync/deb resilio-sync non-free\n' \
-		"${_RESILIO_KEYRING}" >"${_RESILIO_LIST}"
-	# apt/sqv run unprivileged and must be able to read the keyring and source list.
-	chmod 644 "${_RESILIO_KEYRING}" "${_RESILIO_LIST}"
-	zenfw::dependency::apt::update || return 1
-}
-
-_install_from_cdn() {
-	local tmpdir extract_root bin base asset license
-	tmpdir="$(mktemp -d)"
-	extract_root="${tmpdir}"
-	base="$(app::cfg install.release.base)"
-	asset="$(app::cfg install.release.asset)"
-	[[ -n "${base}" && -n "${asset}" ]] || {
-		base="https://download-cdn.resilio.com/stable/linux/x64/"
-		asset="resilio-sync_x64.tar.gz"
-	}
-	if ! app::release::get "${tmpdir}/pkg" "url:${base%/}/" "${asset}" >/dev/null 2>&1; then
-		# CDN serves a direct tarball (no directory index); curl the manifest URL.
-		curl -fsSL -L -o "${tmpdir}/${asset}" "${base%/}/${asset}" || {
-			rm -rf "${tmpdir}"
-			return 1
-		}
-		zenfw::fs::archive::extract "${tmpdir}/${asset}" "${tmpdir}/pkg" || {
-			rm -rf "${tmpdir}"
-			return 1
-		}
-	fi
-	extract_root="${tmpdir}/pkg"
-	if [[ -f "${extract_root}/rslsync" ]]; then
-		bin="${extract_root}/rslsync"
-	else
-		bin="$(find "${extract_root}" -type f -name rslsync -print -quit 2>/dev/null || true)"
-	fi
-	[[ -n "${bin}" && -f "${bin}" ]] || {
-		rm -rf "${tmpdir}"
-		return 1
-	}
-	zenfw::fs::move "${bin}" "${install_dir}/rslsync"
-	[[ -e "${install_dir}/rslsync" ]] && zenfw::permission::exec_exec::set "${install_dir}/rslsync" "${username}" "${username}"
-	if [[ -f "${extract_root}/LICENSE.TXT" ]]; then
-		zenfw::fs::copy "${extract_root}/LICENSE.TXT" "${install_dir}/LICENSE.TXT"
-	elif license="$(find "${extract_root}" -type f -name LICENSE.TXT -print -quit 2>/dev/null || true)" \
-		&& [[ -n "${license}" ]]; then
-		zenfw::fs::copy "${license}" "${install_dir}/LICENSE.TXT"
-	fi
-	rm -rf "${tmpdir}"
-	return 0
-}
-
-# linuxserver defaults/sync.conf adapted for loopback WebUI + per-user sync/download roots.
-_write_config() {
-	local config_file="${1:?}" webui_port="${2:?}" sync_port="${3:?}" sync_root="${4:?}" downloads_dir="${5:?}"
-	mkdir -p "$(dirname "${config_file}")"
-	cat >"${config_file}" <<EOF
-{
-  "device_name": "krate-${username}-resilio-sync",
-  "listening_port": ${sync_port},
-  "storage_path": "${data_dir}",
-  "vendor": "krate",
-  "display_new_version": false,
-  "check_for_updates": false,
-  "use_upnp": false,
-  "download_limit": 0,
-  "upload_limit": 0,
-  "directory_root_policy": "belowroot",
-  "directory_root": "${sync_root}/",
-  "files_default_path": "${downloads_dir}",
-  "webui": {
-    "listen": "127.0.0.1:${webui_port}",
-    "dir_whitelist": [
-      "${sync_root}",
-      "${sync_root}/folders",
-      "${sync_root}/mounted_folders"
-    ]
-  }
-}
-EOF
 }
