@@ -17,13 +17,11 @@ _add() {
 }
 
 _config() {
-	local default_port cfg_file prefix storage_dir
+	local cfg_file prefix storage_dir
 	storage_dir="/home/${username}/medias/pyload/Downloads"
 	mkdir -p "${storage_dir}" "${data_dir}/settings" "/home/${username}/.tmp/${app_name}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${storage_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	cfg_file="${data_dir}/settings/pyload.cfg"
 	prefix="${url_base%/}"
 	[[ "${prefix}" == "/" ]] && prefix=""
@@ -66,7 +64,7 @@ _provision_runtime() {
 	# Install from the mapped git branch (main / develop). --pre covers pre-release package metadata.
 	zenfw::workspace::user::run "${username}" "${install_dir}" \
 		"UV_PYTHON=3.12 uv pip install --upgrade --pre 'pyload-ng[all] @ git+https://github.com/${app_repo}.git@${branch}'" || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.pyload.uv_pip_install_pyload_ng_from_failed" "${app_name}" "${branch}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.pyload.uv_pip_install_pyload_ng_from_failed" "${app_name}" "${branch}")" >&2
 		return 1
 	}
 	test -x "${install_dir}/.venv/bin/pyload"
@@ -81,7 +79,7 @@ _patch_login_assets() {
 	local blueprint
 	blueprint="$(find "${install_dir}/.venv" -path '*/pyload/webui/app/blueprints/app_blueprint.py' -print -quit)"
 	[[ -n "${blueprint}" && -f "${blueprint}" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.pyload.pyload_web_blueprint_not_found" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.pyload.pyload_web_blueprint_not_found" "${app_name}")" >&2
 		return 1
 	}
 	if grep -Fq 'if filename != "login.html" and not is_authenticated():' "${blueprint}"; then
@@ -93,7 +91,7 @@ _patch_login_assets() {
 		|| grep -Fq 'if filename not in ("login.html", "js/base.js") and not is_authenticated():' "${blueprint}"; then
 		return 0
 	fi
-	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.pyload.unable_to_allow_login_page_assets" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.pyload.unable_to_allow_login_page_assets" "${app_name}")" >&2
 	return 1
 }
 

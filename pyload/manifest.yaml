@@ -2,6 +2,9 @@ id: pyload
 multi_user: true
 proxy:
   mode: static
+  webui_toggle: true
+vpn:
+  port_forward: true
 runtime:
   kind: systemd
   service_template: pyload@.service
