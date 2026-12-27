@@ -8,21 +8,17 @@ set -euo pipefail
 
 _add() {
 	zenfw::workspace::uv::install
-	_fetch_source
-	_provision_runtime
-	_write_version
+	_provision
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
 
 _config() {
-	local default_port config_file http_root comic_dir
+	local config_file http_root comic_dir spec section key value url
 	comic_dir="/home/${username}/medias/libraries/comics"
 	mkdir -p "${data_dir}" "${comic_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${comic_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	config_file="${data_dir}/config.ini"
 	http_root="${url_base%/}"
 	[[ "${http_root}" == /* ]] || http_root="/${http_root}"
@@ -37,15 +33,31 @@ http_proxy = 1
 launch_browser = 0
 EOF
 	fi
-	_set_ini "${config_file}" "Interface" "http_port" "${default_port}"
-	_set_ini "${config_file}" "Interface" "http_host" "127.0.0.1"
-	_set_ini "${config_file}" "Interface" "http_root" "${http_root}"
-	_set_ini "${config_file}" "Interface" "http_proxy" "1"
-	_set_ini "${config_file}" "Interface" "launch_browser" "0"
-	_set_ini "${config_file}" "General" "destination_dir" "${comic_dir}"
-	_set_ini "${config_file}" "Metatagging" "unrar_cmd" "/usr/bin/unrar"
+	for spec in \
+		"Interface|http_port|${default_port}" \
+		"Interface|http_host|127.0.0.1" \
+		"Interface|http_root|${http_root}" \
+		"Interface|http_proxy|1" \
+		"Interface|launch_browser|0" \
+		"General|destination_dir|${comic_dir}" \
+		"Metatagging|unrar_cmd|/usr/bin/unrar"; do
+		section="${spec%%|*}"
+		key="${spec#*|}"; key="${key%%|*}"
+		value="${spec##*|}"
+		grep -qF "[${section}]" "${config_file}" || printf '\n[%s]\n' "${section}" >>"${config_file}"
+		if grep -qE "^[[:space:]]*${key}[[:space:]]*=" "${config_file}"; then
+			sed -i -E "s|^[[:space:]]*${key}[[:space:]]*=.*|${key} = ${value}|" "${config_file}"
+		else
+			sed -i "/^\[${section}\]/a ${key} = ${value}" "${config_file}"
+		fi
+	done
 	if [[ -n "${service_apikey:-}" ]]; then
-		_set_ini "${config_file}" "CV" "comicvine_api" "${service_apikey}"
+		grep -qF "[CV]" "${config_file}" || printf '\n[CV]\n' >>"${config_file}"
+		if grep -qE "^[[:space:]]*comicvine_api[[:space:]]*=" "${config_file}"; then
+			sed -i -E "s|^[[:space:]]*comicvine_api[[:space:]]*=.*|comicvine_api = ${service_apikey}|" "${config_file}"
+		else
+			sed -i "/^\[CV\]/a comicvine_api = ${service_apikey}" "${config_file}"
+		fi
 	fi
 	zenfw::fs::env::set "${env_file}" "PORT" "${default_port}"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
@@ -53,35 +65,60 @@ EOF
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
-	_wait_ui "${default_port}" "${http_root}"
+	url="http://127.0.0.1:${default_port}${http_root}/"
+	zenfw::request::wait::ping "${url}" 90 1000 false || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.mylar3.web_ui_did_not_become_ready" "${app_name}")"
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_fetch_source
-	_provision_runtime
-	_write_version
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
-_fetch_source() {
+_provision() {
+	local req pkg ver="" base webserve
 	rm -rf "${install_dir:?}" 2>/dev/null || true
 	mkdir -p "${install_dir}"
 	if [[ "$(app::update_branch)" == "release" ]]; then
 		app::release::get "${install_dir}" "${app_repo}" source
 	else
-		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" false replace
 	fi
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-}
-
-_provision_runtime() {
 	printf '3.12\n' >"${install_dir}/.python-version"
-	_drop_vendored_pip_packages
-	_patch_base_path
+	# Mylar.py prepends lib/ to sys.path. Vendored copies of pip packages then
+	# hide the venv and, on Python 3.12, fail because distutils is gone.
+	# Keep copies that Mylar still imports as lib.<name>, such as rarfile.
+	req="${install_dir}/requirements.txt"
+	if [[ -f "${req}" && -d "${install_dir}/lib" ]]; then
+		while IFS= read -r pkg; do
+			[[ -n "${pkg}" ]] || continue
+			pkg="${pkg%%[*}"
+			pkg="${pkg%%[<>=!]*}"
+			pkg="${pkg// /}"
+			pkg="${pkg,,}"
+			pkg="${pkg//-/_}"
+			if grep -Rqs --include='*.py' \
+				-e "from lib.${pkg} " \
+				-e "from lib.${pkg}." \
+				-e "import lib.${pkg}" \
+				"${install_dir}"; then
+				continue
+			fi
+			[[ -d "${install_dir}/lib/${pkg}" ]] && rm -rf "${install_dir}/lib/${pkg}"
+			[[ -f "${install_dir}/lib/${pkg}.py" ]] && rm -f "${install_dir}/lib/${pkg}.py"
+		done < <(grep -Ev '^[[:space:]]*(#|$)' "${req}" || true)
+	fi
+	base="${url_base%/}"
+	if [[ -n "${base}" && "${base}" != "/" ]]; then
+		webserve="${install_dir}/mylar/webserve.py"
+		sed -i "s|href='/config'|href='${base}/config'|g" "${webserve}"
+		grep -Fq "href='${base}/config'" "${webserve}"
+	fi
 	[[ -f "${install_dir}/requirements.txt" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.requirements_txt_missing_in" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.requirements_txt_missing_in" "${app_name}" "${install_dir}")" >&2
 		return 1
 	}
 	zenfw::workspace::venv::create "${install_dir}" "${username}" false
@@ -90,44 +127,9 @@ _provision_runtime() {
 	test -f "${install_dir}/Mylar.py"
 	test -x "${install_dir}/.venv/bin/python"
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
-}
-
-# Mylar.py prepends lib/ to sys.path. Vendored copies of pip packages then
-# hide the venv and, on Python 3.12, fail because distutils is gone.
-# Keep copies that Mylar still imports as lib.<name>, such as rarfile.
-_drop_vendored_pip_packages() {
-	local req pkg
-	req="${install_dir}/requirements.txt"
-	[[ -f "${req}" && -d "${install_dir}/lib" ]] || return 0
-	while IFS= read -r pkg; do
-		[[ -n "${pkg}" ]] || continue
-		pkg="${pkg%%[*}"
-		pkg="${pkg%%[<>=!]*}"
-		pkg="${pkg// /}"
-		pkg="${pkg,,}"
-		pkg="${pkg//-/_}"
-		if grep -Rqs --include='*.py' \
-			-e "from lib.${pkg} " \
-			-e "from lib.${pkg}." \
-			-e "import lib.${pkg}" \
-			"${install_dir}"; then
-			continue
-		fi
-		if [[ -d "${install_dir}/lib/${pkg}" ]]; then
-			rm -rf "${install_dir}/lib/${pkg}"
-		fi
-		if [[ -f "${install_dir}/lib/${pkg}.py" ]]; then
-			rm -f "${install_dir}/lib/${pkg}.py"
-		fi
-	done < <(grep -Ev '^[[:space:]]*(#|$)' "${req}" || true)
-	return 0
-}
-
-# Source trees contain GPL headers that say "version 3"; ask GitHub for the tag.
-_write_version() {
-	local ver=""
+	# Source trees contain GPL headers that say "version 3"; ask GitHub for the tag.
 	if [[ -d "${install_dir}/.git" ]]; then
-		ver="$(git -C "${install_dir}" describe --tags --abbrev=0 2>/dev/null || true)"
+		ver="$(zenfw::git::describe "${install_dir}" 2>/dev/null || true)"
 	fi
 	if [[ -z "${ver}" ]]; then
 		ver="$(zenfw::git::release::detect_version "" "" "${app_repo:-}" "false" || true)"
@@ -135,32 +137,6 @@ _write_version() {
 	ver="$(app::release::normalize_version "${ver}" || true)"
 	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+ ]] || ver=""
 	app::write_version "${ver}" || true
-}
-
-_wait_ui() {
-	local default_port="${1:?}" http_root="${2:-}" url
-	url="http://127.0.0.1:${default_port}${http_root}/"
-	zenfw::request::wait::ping "${url}" 90 1000 false || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.mylar3.web_ui_did_not_become_ready" "${app_name}")"
-}
-
-_patch_base_path() {
-	local base webserve
-	base="${url_base%/}"
-	[[ -n "${base}" && "${base}" != "/" ]] || return 0
-	webserve="${install_dir}/mylar/webserve.py"
-	sed -i "s|href='/config'|href='${base}/config'|g" "${webserve}"
-	grep -Fq "href='${base}/config'" "${webserve}"
-}
-
-_set_ini() {
-	local file="$1" section="$2" key="$3" value="$4"
-	grep -qF "[${section}]" "${file}" || printf '\n[%s]\n' "${section}" >>"${file}"
-	if grep -qE "^[[:space:]]*${key}[[:space:]]*=" "${file}"; then
-		sed -i -E "s|^[[:space:]]*${key}[[:space:]]*=.*|${key} = ${value}|" "${file}"
-	else
-		sed -i "/^\[${section}\]/a ${key} = ${value}" "${file}"
-	fi
 }
 
 # File probe on Mylar.py returns "#" from the header comment.
