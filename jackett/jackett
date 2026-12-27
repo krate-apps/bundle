@@ -14,15 +14,14 @@ _add() {
 }
 
 _config() {
-	local apikey default_port config_file current_json merged_json
+	local apikey config_file current_json merged_json
 	mkdir -p "${data_dir}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	apikey="${service_apikey}"
-	default_port="${service_default_port}"
 	config_file="${data_dir}/ServerConfig.json"
 	sleep 5
 	[[ -f "${config_file}" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.jackett.jackett_missing_config_file_after_startup" "${config_file}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.jackett.jackett_missing_config_file_after_startup" "${config_file}")" >&2
 		return 1
 	}
 	current_json="$(<"${config_file}")"
@@ -30,15 +29,8 @@ _config() {
 		"Port" "${default_port}" \
 		"APIKey" "${apikey}" \
 		"BasePathOverride" "${url_base}" \
-		"LocalBindAddress" "127.0.0.1")"
-	zenfw::json::validate "${merged_json}" >/dev/null
-	# json::merge stores booleans as strings; Jackett expects a JSON boolean.
-	merged_json="$(python3 -c 'import json,sys
-cfg=json.loads(sys.argv[1])
-cfg["AllowExternal"]=False
-cfg["LocalBindAddress"]="127.0.0.1"
-print(json.dumps(cfg))
-' "${merged_json}")"
+		"LocalBindAddress" "127.0.0.1" \
+		"AllowExternal" false)"
 	zenfw::json::validate "${merged_json}" >/dev/null
 	printf '%s\n' "${merged_json}" > "${config_file}"
 	zenfw::permission::private::set "${config_file}" "${username}" "${username}"
@@ -60,7 +52,7 @@ _update() {
 
 _secure() {
 	local url cookie listen_port
-	listen_port="$(printf '%s\n' "${service_default_port:-}" | tr -cd '0-9')"
+	listen_port="${default_port}"
 	url="http://127.0.0.1:${listen_port}${url_base}"
 	cookie="$(mktemp)"
 	zenfw::request::wait::ping "${url}/UI/Dashboard" 60 1000 false || return 1
