@@ -9,7 +9,7 @@ set -euo pipefail
 _add() {
 	zenfw::dependency::apt::install_inline "x2goserver" "x2goserver-xsession" "xfce4"
 	zenfw::verify::command x2golistsessions || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.x2go.x2golistsessions_missing_after_apt_install" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.x2go.x2golistsessions_missing_after_apt_install" "${app_name}")" >&2
 		return 1
 	}
 	mkdir -p "${install_dir}"
