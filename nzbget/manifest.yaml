@@ -2,6 +2,7 @@ id: nzbget
 multi_user: true
 proxy:
   mode: strip_prefix
+  webui_toggle: true
 runtime:
   kind: systemd
   service_template: nzbget@.service
