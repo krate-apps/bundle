@@ -8,19 +8,15 @@ set -euo pipefail
 
 _add() {
 	zenfw::dependency::apt::install_inline "git curl ca-certificates wget build-essential mkvtoolnix ffmpeg" || true
-	_ensure_dotnet_sdk "10.0"
 	_provision
-	_ensure_ffmpeg
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
 
 _config() {
-	local default_port
+	local url file
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	zenfw::fs::env::set "${env_file}" "ASPNETCORE_URLS" "http://127.0.0.1:${default_port}"
 	zenfw::fs::env::set "${env_file}" "ASPNETCORE_ENVIRONMENT" "Production"
 	zenfw::fs::env::set "${env_file}" "ASPNETCORE_HTTP_PORTS" "${default_port}"
@@ -32,204 +28,60 @@ _config() {
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	[[ -e "${install_dir}/Muxarr.Web" ]] && zenfw::permission::exec_exec::set "${install_dir}/Muxarr.Web" "${username}" "${username}"
-	_chmod_ffmpeg
-	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
-	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
-	_wait_ui "${default_port}"
-}
-
-_update() {
-	zenfw::service::manage stop "${service_unit}"
-	_ensure_dotnet_sdk "10.0"
-	_provision
-	_ensure_ffmpeg
-	_config
-	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
-}
-
-_work_dir() {
-	local d="${temp_dir:-}"
-	[[ -n "${d}" ]] || d="/home/${username}/.tmp/${app_name}"
-	mkdir -p "${d}"
-	printf '%s' "${d}"
-}
-
-_provision() {
-	local src publish_dir bin work
-	work="$(_work_dir)"
-	src="${work}/src"
-	publish_dir="${work}/publish"
-	rm -rf "${src}" "${publish_dir}"
-	mkdir -p "${src}" "${install_dir}"
-	# Do not pre-create publish/ as root (755): dotnet publish as the user then gets EACCES.
-	# Source tarball via GitHub API is optional; clone uses git protocol (no rate limit).
-	if ! app::release::get "${src}" "${app_repo}" source; then
-		rm -rf "${src}"
-		mkdir -p "${src}"
-		zenfw::git::clone "${app_repo}" "${src}" || return 1
-		app::write_version "$(app::release::detect_version "" "${src}" || true)" || true
-	fi
-	_patch_base_path "${src}"
-	zenfw::permission::read_exec::set "${work}" "${username}" "${username}"
-	zenfw::permission::read_exec::set "${src}" "${username}" "${username}"
-	export DOTNET_ROOT="${DOTNET_ROOT:-/usr/share/dotnet}"
-	export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
-	_share_dotnet_sdk
-	[[ -x "${DOTNET_ROOT}/dotnet" ]] || zenfw::verify::command dotnet || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.dotnet_missing" "${app_name}")"
-	zenfw::status::info "dotnet publish Muxarr.Web"
-	zenfw::workspace::dotnet::publish "${username}" "${src}" "Muxarr.Web/Muxarr.Web.csproj" "${publish_dir}" \
-		-r linux-x64 || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.dotnet_publish_muxarr_web_failed" "${app_name}")"
-	find "${install_dir}" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
-	for f in "${publish_dir}"/* "${publish_dir}"/.[!.]*; do
-		[[ -e "${f}" ]] || continue
-		zenfw::fs::copy "${f}" "${install_dir}/$(basename "${f}")"
-	done
-	bin="${install_dir}/Muxarr.Web"
-	if [[ ! -x "${bin}" ]]; then
-		# Framework-dependent fallback layout.
-		if [[ -f "${install_dir}/Muxarr.Web.dll" ]]; then
-			cat >"${bin}" <<EOF
-#!/usr/bin/env bash
-exec dotnet "\$(dirname "\$0")/Muxarr.Web.dll" "\$@"
-EOF
-			zenfw::permission::exec_exec::set "${bin}" "${username}" "${username}"
-		fi
-	fi
-	[[ -e "${bin}" ]] && zenfw::permission::exec_exec::set "${bin}" "${username}" "${username}"
-	[[ -f "${install_dir}/Muxarr.Web.dll" || -x "${bin}" ]] || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.muxarr_web_publish_output_missing" "${app_name}")"
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	[[ -e "${install_dir}/Muxarr.Web" ]] && zenfw::permission::exec_exec::set "${install_dir}/Muxarr.Web" "${username}" "${username}"
-	rm -rf "${src}" "${publish_dir}"
-}
-
-# Distro ffmpeg is usually older than 8.1; Muxarr needs that for MP4 titles.
-_ffmpeg_dir() {
-	printf '%s' "${install_dir}/ffmpeg"
-}
-
-_ffmpeg_ready() {
-	local bin major minor line
-	bin="$(_ffmpeg_dir)/ffmpeg"
-	[[ -x "${bin}" && -x "$(_ffmpeg_dir)/ffprobe" ]] || return 1
-	line="$("${bin}" -version 2>/dev/null | head -n1 || true)"
-	if [[ "${line}" =~ ffmpeg\ version\ n?([0-9]+)\.([0-9]+) ]]; then
-		major="${BASH_REMATCH[1]}"
-		minor="${BASH_REMATCH[2]}"
-		[[ "${major}" -gt 8 || ( "${major}" -eq 8 && "${minor}" -ge 1 ) ]] && return 0
-	fi
-	return 1
-}
-
-_ensure_ffmpeg() {
-	local dir
-	dir="$(_ffmpeg_dir)"
-	_ffmpeg_ready && return 0
-	rm -rf "${dir}"
-	mkdir -p "${dir}"
-	zenfw::git::release::get "${dir}" "jellyfin/jellyfin-ffmpeg" "false" "portable_linux64-gpl.tar.xz" || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.ffmpeg_portable_install_failed" "${app_name}")"
-	_chmod_ffmpeg
-	_ffmpeg_ready || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.ffmpeg_8_1_or_newer_is_required" "${app_name}")"
-}
-
-_chmod_ffmpeg() {
-	local dir file
-	dir="$(_ffmpeg_dir)"
-	for file in "${dir}/ffmpeg" "${dir}/ffprobe"; do
+	for file in "${install_dir}/ffmpeg/ffmpeg" "${install_dir}/ffmpeg/ffprobe"; do
 		[[ -f "${file}" ]] || \
 			zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.ffmpeg_portable_install_failed" "${app_name}")"
 		zenfw::permission::exec_exec::set "${file}" "${username}" "${username}"
 	done
-}
-
-_patch_base_path() {
-	local src="$1" base program web_root unpatched
-	base="${url_base%/}"
-	[[ -n "${base}" && "${base}" != "/" ]] || return 0
-	program="${src}/Muxarr.Web/Program.cs"
-	web_root="${src}/Muxarr.Web"
-	sed -i "/var app = b.Build();/a\\
-\\
- app.UsePathBase(\"${base}\");" "${program}"
-	find "${web_root}" -type f \( -name '*.razor' -o -name '*.cs' \) -exec sed -i \
-		-e "s|href=\"/|href=\"${base}/|g" \
-		-e "s|action=\"/|action=\"${base}/|g" \
-		-e "s|src=\"/|src=\"${base}/|g" \
-		-e "s|NavigateTo(\"/|NavigateTo(\"${base}/|g" \
-		-e "s|NavigateTo(\\\$\"/|NavigateTo(\\\$\"${base}/|g" \
-		-e "s|Redirect(\"/|Redirect(\"${base}/|g" {} +
-	grep -Fq "app.UsePathBase(\"${base}\");" "${program}"
-	grep -Fq "<base href=\"${base}/\"/>" "${web_root}/Components/App.razor"
-	unpatched="$(
-		grep -R -E '(href|action|src)="/|NavigateTo\(\$?"/|Redirect\("/' "${web_root}" |
-			grep -vF "${base}/" || true
-	)"
-	[[ -z "${unpatched}" ]]
-}
-
-# Official install scripts write a root-only SDK tree; app users must execute it.
-_share_dotnet_sdk() {
-	local root="${DOTNET_ROOT:-/usr/share/dotnet}"
-	[[ -d "${root}" ]] || return 0
-	chmod -R a+rX "${root}"
-}
-
-_dotnet_sdk_ready() {
-	local want="${1:?}" ver major
-	_share_dotnet_sdk
-	if [[ -x "${DOTNET_ROOT}/dotnet" ]]; then
-		ver="$("${DOTNET_ROOT}/dotnet" --version 2>/dev/null || true)"
-		major="${ver%%.*}"
-		[[ -n "${major}" && "${major}" =~ ^[0-9]+$ && "${major}" -ge "${want}" ]] && return 0
-	fi
-	if zenfw::verify::command dotnet; then
-		ver="$(dotnet --version 2>/dev/null || true)"
-		major="${ver%%.*}"
-		[[ -n "${major}" && "${major}" =~ ^[0-9]+$ && "${major}" -ge "${want}" ]] && return 0
-	fi
-	return 1
-}
-
-_wait_ui() {
-	local default_port="${1:?}" url
+	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
+	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
 	url="http://127.0.0.1:${default_port}${url_base%/}/health"
 	zenfw::request::wait::ping "${url}" 120 1000 false || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.web_ui_did_not_become_ready" "${app_name}")"
 }
 
-# Ensure a .NET SDK matching channel (muxarr global.json → 10.x). Prefer apt, else official install script.
-_ensure_dotnet_sdk() {
-	local channel="${1:-10.0}" want script deb
+_update() {
+	zenfw::service::manage stop "${service_unit}"
+	_provision
+	_config
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
+}
+
+_provision() {
+	local src publish_dir bin work
+	work="${temp_dir:-/home/${username}/.tmp/${app_name}}"
+	mkdir -p "${work}"
+	zenfw::workspace::dotnet::ensure "10.0"
+	src="${work}/src"; publish_dir="${work}/publish"
+	rm -rf "${src}" "${publish_dir}"
+	mkdir -p "${src}" "${install_dir}"
+	if ! app::release::get "${src}" "${app_repo}" source; then
+		zenfw::git::clone "${app_repo}" "${src}" "" false replace || return 1
+		app::write_version "$(app::release::detect_version "" "${src}" || true)" || true
+	fi
+	python3 "${app_dir}/lib/patch_pathbase.py" "${src}" "${url_base:-}"
+	zenfw::permission::read_exec::set "${work}" "${username}" "${username}"
+	zenfw::permission::read_exec::set "${src}" "${username}" "${username}"
 	export DOTNET_ROOT="${DOTNET_ROOT:-/usr/share/dotnet}"
 	export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
-	want="${channel%%.*}"
-	_dotnet_sdk_ready "${want}" && return 0
-	zenfw::dependency::apt::install_inline "dotnet-sdk-${channel}" || \
-		zenfw::dependency::apt::install_inline "dotnet-sdk-8.0" || true
-	_dotnet_sdk_ready "${want}" && return 0
-	# Microsoft package repo (Debian/Ubuntu) then retry apt.
-	deb="$(mktemp --suffix=.deb)"
-	if curl -fsSL "https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb" -o "${deb}" 2>/dev/null || \
-		curl -fsSL "https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb" -o "${deb}" 2>/dev/null; then
-		dpkg -i "${deb}" >/dev/null 2>&1 || true
-		zenfw::dependency::apt::update || true
-		zenfw::dependency::apt::install_inline "dotnet-sdk-${channel}" || true
+	[[ -d "${DOTNET_ROOT}" ]] && chmod -R a+rX "${DOTNET_ROOT}"
+	[[ -x "${DOTNET_ROOT}/dotnet" ]] || zenfw::verify::command dotnet || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.dotnet_missing" "${app_name}")"
+	zenfw::workspace::dotnet::publish "${username}" "${src}" "Muxarr.Web/Muxarr.Web.csproj" "${publish_dir}" \
+		-r linux-x64 || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.dotnet_publish_muxarr_web_failed" "${app_name}")"
+	find "${install_dir}" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+	zenfw::fs::copy_children "${publish_dir}" "${install_dir}"
+	bin="${install_dir}/Muxarr.Web"
+	if [[ ! -x "${bin}" && -f "${install_dir}/Muxarr.Web.dll" ]]; then
+		printf '%s\n' '#!/usr/bin/env bash' 'exec dotnet "$(dirname "$0")/Muxarr.Web.dll" "$@"' >"${bin}"
 	fi
-	rm -f "${deb}"
-	_dotnet_sdk_ready "${want}" && return 0
-	script="$(mktemp --suffix=.sh)"
-	curl -fsSL https://dot.net/v1/dotnet-install.sh -o "${script}"
-	bash "${script}" --channel "${channel}" --install-dir "${DOTNET_ROOT}" || {
-		rm -f "${script}"
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.dotnet_install_sh_failed_for_channel" "${app_name}" "${channel}")"
-	}
-	rm -f "${script}"
-	ln -sfn "${DOTNET_ROOT}/dotnet" /usr/local/bin/dotnet 2>/dev/null || true
-	export PATH="${DOTNET_ROOT}:/usr/local/bin:${PATH}"
-	_dotnet_sdk_ready "${want}" || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shared.dotnet_still_missing_after_install_script" "${app_name}")"
+	[[ -f "${install_dir}/Muxarr.Web.dll" || -x "${bin}" ]] || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.muxarr.muxarr_web_publish_output_missing" "${app_name}")"
+	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	[[ -e "${bin}" ]] && zenfw::permission::exec_exec::set "${bin}" "${username}" "${username}"
+	rm -rf "${src}" "${publish_dir}"
+	# shellcheck source=/dev/null
+	. "${app_dir}/lib/ensure_ffmpeg.sh"
+	muxarr_ensure_ffmpeg "${install_dir}/ffmpeg"
 }
