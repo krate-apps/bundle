@@ -16,15 +16,14 @@ _add() {
 }
 
 _config() {
-	local default_port settings_file template tmp merged_json pk
+	local settings_file template tmp merged_json pk
 	mkdir -p "${data_dir}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port}"
 	settings_file="${data_dir}/settings.json"
 	template="${install_dir}/SettingsTemplate.json"
 	pk="$(uuidgen)"
 	[[ -f "${template}" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.requestrr.missing_extracted_release_layout" "${app_name}" "${template}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.requestrr.missing_extracted_release_layout" "${app_name}" "${template}")" >&2
 		return 1
 	}
 	tmp="$(mktemp)"
@@ -53,8 +52,8 @@ _update() {
 # POST /api/auth/register on first boot; must run before UI login. Hit loopback to skip Caddy auth.
 _secure() {
 	local listen_port url payload response
-	listen_port="$(printf '%s\n' "${service_default_port:-}" | tr -cd '0-9')"
-	[[ -n "${listen_port}" ]] || listen_port="$(_port_from_settings)"
+	listen_port="${default_port}"
+	[[ -n "${listen_port}" ]] || listen_port="$(grep -oE '"Port"[[:space:]]*:[[:space:]]*[0-9]+' "${data_dir}/settings.json" | grep -oE '[0-9]+$' | head -1)"
 	url="http://127.0.0.1:${listen_port}${url_base}"
 	zenfw::request::wait::ping "${url}" 60 1000 false
 	payload="$(printf '{"Username":"%s","Password":"%s","PasswordConfirmation":"%s"}' \
@@ -64,11 +63,7 @@ _secure() {
 		-H "Accept: application/json" \
 		-d "${payload}" 2>/dev/null || true)"
 	if [[ "${response}" != *'"token"'* ]]; then
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.requestrr.api_auth_register_did_not_return_a_token_set_crede_ff712156" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')"
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.requestrr.api_auth_register_did_not_return_a_token_set_crede_ff712156" "${app_name}")"
 		return 0
 	fi
-}
-
-_port_from_settings() {
-	grep -oE '"Port"[[:space:]]*:[[:space:]]*[0-9]+' "${data_dir}/settings.json" | grep -oE '[0-9]+$' | head -1
 }
