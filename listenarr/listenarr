@@ -7,20 +7,40 @@
 set -euo pipefail
 
 _add() {
-	_fetch_binary
+	_provision
 	_config
 }
 
+_persist_config() {
+	local src=""
+	if [[ -L "${install_dir}/config" ]]; then
+		src="$(readlink -f "${install_dir}/config" 2>/dev/null || true)"
+	elif [[ -d "${install_dir}/config" ]]; then
+		src="${install_dir}/config"
+	fi
+	[[ -n "${src}" && -d "${src}" ]] || return 0
+	zenfw::fs::copy_children "${src}" "${data_dir}/config"
+	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
+}
+
 _config() {
-	local default_port settings_file
+	local settings_file i size db
 	mkdir -p "${data_dir}/config/appsettings" "${data_dir}/config/database" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	# Content root stays the install dir so wwwroot is served. A config symlink
 	# pointing outside that root is rejected, so keep a real directory there and
 	# persist the same tree under data_dir for backups.
-	_materialize_config
+	mkdir -p "${data_dir}/config" "${install_dir}"
+	if [[ -L "${install_dir}/config" ]]; then
+		_persist_config
+		rm -f "${install_dir}/config"
+	elif [[ -d "${install_dir}/config" && ! -e "${data_dir}/config/.seeded" ]]; then
+		zenfw::fs::copy_children "${install_dir}/config" "${data_dir}/config"
+		: >"${data_dir}/config/.seeded"
+	fi
+	rm -rf "${install_dir}/config"
+	mkdir -p "${install_dir}/config"
+	zenfw::fs::copy_children "${data_dir}/config" "${install_dir}/config"
 	settings_file="${install_dir}/config/appsettings/appsettings.json"
 	if [[ ! -f "${settings_file}" ]]; then
 		mkdir -p "$(dirname "${settings_file}")"
@@ -50,8 +70,15 @@ EOF
 	zenfw::service::generate "${app_name}" false false
 	zenfw::service::manage restart "${service_unit}"
 	zenfw::request::wait::ping "http://127.0.0.1:${default_port}/" 60 1000 true || true
-	_wait_runtime_db
-	_persist_runtime_config
+	db="${install_dir}/config/database/listenarr.db"
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+		if [[ -f "${db}" ]]; then
+			size="$(stat -c '%s' "${db}" 2>/dev/null || echo 0)"
+			[[ "${size}" -gt 4096 ]] && break
+		fi
+		sleep 1
+	done
+	_persist_config
 	zenfw::permission::private::set "${settings_file}" "${username}" "${username}"
 	[[ -f "${data_dir}/config/appsettings/appsettings.json" ]] && \
 		zenfw::permission::private::set "${data_dir}/config/appsettings/appsettings.json" "${username}" "${username}"
@@ -61,68 +88,16 @@ EOF
 		zenfw::permission::private::set "${install_dir}/config/database/listenarr.db" "${username}" "${username}"
 }
 
-_wait_runtime_db() {
-	local db="${install_dir}/config/database/listenarr.db" i size
-	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-		if [[ -f "${db}" ]]; then
-			size="$(stat -c '%s' "${db}" 2>/dev/null || echo 0)"
-			[[ "${size}" -gt 4096 ]] && return 0
-		fi
-		sleep 1
-	done
-	return 0
-}
-
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_persist_runtime_config
-	_fetch_binary
+	_persist_config
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
-_copy_config_tree() {
-	local src="${1:?}" dest="${2:?}" f
-	mkdir -p "${dest}"
-	for f in "${src}"/* "${src}"/.[!.]*; do
-		[[ -e "${f}" ]] || continue
-		zenfw::fs::copy "${f}" "${dest}/$(basename "${f}")" || true
-	done
-}
-
-_runtime_config_dir() {
-	if [[ -L "${install_dir}/config" ]]; then
-		readlink -f "${install_dir}/config" 2>/dev/null || true
-	elif [[ -d "${install_dir}/config" ]]; then
-		printf '%s\n' "${install_dir}/config"
-	fi
-}
-
-_persist_runtime_config() {
-	local src
-	src="$(_runtime_config_dir)"
-	[[ -n "${src}" && -d "${src}" ]] || return 0
-	mkdir -p "${data_dir}/config"
-	_copy_config_tree "${src}" "${data_dir}/config"
-	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-}
-
-_materialize_config() {
-	mkdir -p "${data_dir}/config" "${install_dir}"
-	if [[ -L "${install_dir}/config" ]]; then
-		_persist_runtime_config
-		rm -f "${install_dir}/config"
-	elif [[ -d "${install_dir}/config" && ! -e "${data_dir}/config/.seeded" ]]; then
-		_copy_config_tree "${install_dir}/config" "${data_dir}/config"
-		: >"${data_dir}/config/.seeded"
-	fi
-	rm -rf "${install_dir}/config"
-	mkdir -p "${install_dir}/config"
-	_copy_config_tree "${data_dir}/config" "${install_dir}/config"
-}
-
-_fetch_binary() {
-	local tmpdir src
+_provision() {
+	local tmpdir src f
 	tmpdir="$(mktemp -d)"
 	# Upstream currently ships only canary (GitHub prerelease) linux-x64.zip assets.
 	app::release::get "${tmpdir}"
@@ -132,7 +107,7 @@ _fetch_binary() {
 		src="$(find "${tmpdir}" -type f -name Listenarr.Api -printf '%h\n' -quit 2>/dev/null || true)"
 	fi
 	[[ -n "${src}" && -f "${src}/Listenarr.Api" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.listenarr.listenarr_api_missing_after_release_extract" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.listenarr.listenarr_api_missing_after_release_extract" "${app_name}")" >&2
 		rm -rf "${tmpdir}"
 		return 1
 	}
