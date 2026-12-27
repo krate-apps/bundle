@@ -13,10 +13,9 @@ _add() {
 }
 
 _config() {
-	local default_port config_file
+	local config_file
 	mkdir -p "${data_dir}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port}"
 	config_file="${data_dir}/checkrr.yaml"
 	if [[ ! -f "${config_file}" ]]; then
 		zenfw::request::wait::ping "https://raw.githubusercontent.com/aetaric/checkrr/main/checkrr.yaml.minimal" 30 1000 false
