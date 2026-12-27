@@ -7,7 +7,7 @@
 # FastAPI + invisible-playwright (FlareSolverr-compatible /v1). Pas de conteneur Docker.
 set -euo pipefail
 
-readonly _PYTHON_VERSION="3.14"
+readonly _PYTHON_VERSION="3.15"
 
 _clone() {
 	local dest="${1:?}" ref
@@ -15,16 +15,14 @@ _clone() {
 	case "${ref}" in
 	beta | develop | development | dev | nightly | canary) ref=main ;;
 	esac
-	rm -rf "${dest:?}" 2>/dev/null || true
-	mkdir -p "${dest}"
-	zenfw::git::clone "${app_repo}" "${dest}" "${ref}"
+	zenfw::git::clone "${app_repo}" "${dest}" "${ref}" false replace
 }
 
 # Shallow clones have no tags; git describe would otherwise stamp a commit SHA,
 # which the version probe cannot compare with the GitHub release.
 _write_version() {
 	local ver=""
-	ver="$(git -C "${install_dir}" describe --tags --abbrev=0 2>/dev/null || true)"
+	ver="$(zenfw::git::describe "${install_dir}" 2>/dev/null || true)"
 	if [[ -z "${ver}" ]]; then
 		ver="$(zenfw::git::release::detect_version "" "" "${app_repo}" "$(app::release::effective_prerelease)" || true)"
 	fi
@@ -43,8 +41,7 @@ _add() {
 }
 
 _config() {
-	local default_port ver
-	default_port="${service_default_port}"
+	local ver
 	ver="$(head -n 1 "${data_dir}/VERSION" 2>/dev/null || true)"
 	ver="${ver//$'\r'/}"
 	mkdir -p "$(dirname "${env_file}")" "${data_dir}"
@@ -71,7 +68,7 @@ _update() {
 
 _provision_runtime() {
 	printf '%s\n' "${_PYTHON_VERSION}" >"${install_dir}/.python-version"
-	# Host uv may not ship a stable CPython 3.14; Byparr requires ==3.14.*.
+	# Host uv may not ship a stable CPython 3.15; Byparr requires ==3.15.*.
 	# A current uv in the app tree can install a release interpreter.
 	if ! zenfw::workspace::user::run "${username}" "${install_dir}" \
 		"curl -LsSf https://astral.sh/uv/install.sh -o .uv-install.sh && \
@@ -79,15 +76,15 @@ _provision_runtime() {
 		rm -f .uv-install.sh && \
 		'${install_dir}/.uv-bin/uv' python install '${_PYTHON_VERSION}' && \
 		UV_PYTHON='${_PYTHON_VERSION}' '${install_dir}/.uv-bin/uv' sync --frozen"; then
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}")" >&2
 		return 1
 	fi
 	zenfw::workspace::user::run "${username}" "${install_dir}" ".venv/bin/python -m playwright install firefox" || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.byparr.playwright_firefox_install_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.byparr.playwright_firefox_install_failed" "${app_name}")" >&2
 		return 1
 	}
 	zenfw::workspace::user::run "${username}" "${install_dir}" ".venv/bin/python -m invisible_playwright fetch" || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.byparr.invisible_playwright_fetch_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.byparr.invisible_playwright_fetch_failed" "${app_name}")" >&2
 		return 1
 	}
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
@@ -96,21 +93,17 @@ _provision_runtime() {
 # After restart: wait for FastAPI to answer on /docs, then exercise /v1 against a Cloudflare-protected URL.
 _verify() {
 	local port base resp
-	port="$(printf '%s\n' "${service_default_port:-}" | tr -cd '0-9')"
-	[[ -n "${port}" && "${port}" != "0" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.probe_missing_listen_port_after_autogen" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
-	}
+	port="${default_port}"
 	base="http://127.0.0.1:${port}"
 	zenfw::request::wait::ping "${base}/docs" 120 1000 false || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.byparr.probe_fastapi_did_not_become_ready_on_docs" "${app_name}" "${base}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.byparr.probe_fastapi_did_not_become_ready_on_docs" "${app_name}" "${base}")" >&2
 		return 1
 	}
 	resp="$(curl -fsS --max-time 180 -X POST "${base}/v1" \
 		-H 'Content-Type: application/json' \
 		--data-raw '{"url":"https://www.hetzner.com","max_timeout":120}')"
 	if ! grep -Eq '"status"[[:space:]]*:[[:space:]]*"?(ok|200)"?' <<< "${resp}"; then
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.byparr.probe_v1_did_not_return_ok_for_hetzner_com_check_c_09ff5aaa" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.byparr.probe_v1_did_not_return_ok_for_hetzner_com_check_c_09ff5aaa" "${app_name}")" >&2
 		printf '%s\n' "${resp}" | head -c 1200 >&2
 		printf '\n' >&2
 		return 1
