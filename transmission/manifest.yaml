@@ -2,6 +2,9 @@ id: transmission
 multi_user: true
 proxy:
   portal_auth: true
+  webui_toggle: true
+vpn:
+  port_forward: true
 runtime:
   kind: systemd
   service_template: transmission@.service
