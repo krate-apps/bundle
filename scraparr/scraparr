@@ -8,16 +8,14 @@ set -euo pipefail
 
 _add() {
 	zenfw::workspace::uv::install
-	_fetch_source
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	_provision_runtime
+	_provision
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
 
 _config() {
-	local default_port config_file example_file sibling apikey listen urlbase svc prefix spec
-	default_port="${service_default_port}"
+	local config_file example_file sibling apikey listen urlbase svc prefix spec
+	local network_xml
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	config_file="${data_dir}/config.yaml"
 	example_file="${install_dir}/config.yaml"
@@ -56,16 +54,32 @@ EOF
 		prefix="${spec##*:}"
 		sibling="/home/${username}/.krate/applications/${svc}.env"
 		[[ -f "${sibling}" ]] || continue
-		apikey="$(zenfw::fs::env::get "${sibling}" "${prefix}__AUTH__APIKEY" 2>/dev/null || true)"
-		listen="$(zenfw::fs::env::get "${sibling}" "${prefix}__SERVER__PORT" 2>/dev/null || true)"
-		urlbase="$(zenfw::fs::env::get "${sibling}" "${prefix}__SERVER__URLBASE" 2>/dev/null || true)"
+		apikey="$(zenfw::fs::env::get "${sibling}" "${prefix}__AUTH__APIKEY" optional)"
+		listen="$(zenfw::fs::env::get "${sibling}" "${prefix}__SERVER__PORT" optional)"
+		urlbase="$(zenfw::fs::env::get "${sibling}" "${prefix}__SERVER__URLBASE" optional)"
 		[[ -n "${apikey}" && -n "${listen}" ]] || continue
 		zenfw::yaml::update_key "${config_file}" "${svc}.url" "http://127.0.0.1:${listen}${urlbase}"
 		zenfw::yaml::update_key "${config_file}" "${svc}.api_key" "${apikey}"
 		zenfw::yaml::update_key "${config_file}" "${svc}.alias" "${svc}"
 	done
-	_wire_jellyfin "${config_file}"
-	_drop_placeholder_connectors "${config_file}"
+	sibling="/home/${username}/.krate/applications/jellyfin.env"
+	if [[ -f "${sibling}" ]]; then
+		# Lifecycle API_KEY is the instance apikey, not the Jellyfin playback token.
+		apikey="$(python3 "${app_dir}/lib/jellyfin_token.py" "/home/${username}/.config/jellyfin/data/jellyfin.db" "krate-jellyfin-${username}" 2>/dev/null || true)"
+		listen="$(zenfw::fs::env::get "${sibling}" "PORT" optional)"
+		if [[ -n "${apikey}" && -n "${listen}" ]]; then
+			urlbase=""
+			network_xml="/home/${username}/.config/jellyfin/config/network.xml"
+			if [[ -f "${network_xml}" ]]; then
+				urlbase="$(sed -n 's|.*<BaseUrl>\([^<]*\)</BaseUrl>.*|\1|p' "${network_xml}" | head -n 1 || true)"
+			fi
+			zenfw::yaml::update_key "${config_file}" "jellyfin.url" "http://127.0.0.1:${listen}${urlbase}"
+			zenfw::yaml::update_key "${config_file}" "jellyfin.api_key" "${apikey}"
+			zenfw::yaml::update_key "${config_file}" "jellyfin.alias" "jellyfin"
+		fi
+	fi
+	python3 "${app_dir}/lib/drop_placeholders.py" "${config_file}"
+	zenfw::permission::read_exec::set "${config_file}" "${username}" "${username}"
 	zenfw::fs::env::set "${env_file}" "SCRAPARR_CONFIG" "${config_file}"
 	zenfw::fs::env::set "${env_file}" "GENERAL_ADDRESS" "127.0.0.1"
 	zenfw::fs::env::set "${env_file}" "GENERAL_PORT" "${default_port}"
@@ -77,80 +91,13 @@ EOF
 		zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
 	else
 		zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.scraparr.no_arr_targets_configured_edit_then_systemctl_start" "${app_name}" "${config_file}" "${service_unit}" 2>/dev/null | awk 'NR==1{print; exit}')"
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.scraparr.no_arr_targets_configured_edit_then_systemctl_start" "${app_name}" "${config_file}" "${service_unit}")"
 	fi
-}
-
-_jellyfin_access_token() {
-	local db="/home/${username}/.config/jellyfin/data/jellyfin.db"
-	[[ -f "${db}" ]] || return 0
-	python3 - "${db}" "krate-jellyfin-${username}" <<'PY'
-import sqlite3
-import sys
-
-db, label = sys.argv[1], sys.argv[2]
-try:
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    row = con.execute(
-        "SELECT AccessToken FROM ApiKeys WHERE Name = ? ORDER BY Id DESC LIMIT 1",
-        (label,),
-    ).fetchone()
-except sqlite3.Error:
-    row = None
-token = (row[0] if row else "") or ""
-if len(token) == 32 and all(c in "0123456789abcdefABCDEF" for c in token):
-    print(token)
-PY
-}
-
-_wire_jellyfin() {
-	local config_file="${1:?}" sibling apikey listen urlbase network_xml
-	sibling="/home/${username}/.krate/applications/jellyfin.env"
-	[[ -f "${sibling}" ]] || return 0
-	# Lifecycle API_KEY is the instance apikey, not the Jellyfin playback token.
-	apikey="$(_jellyfin_access_token 2>/dev/null || true)"
-	listen="$(zenfw::fs::env::get "${sibling}" "PORT" 2>/dev/null || true)"
-	[[ -n "${apikey}" && -n "${listen}" ]] || return 0
-	urlbase=""
-	network_xml="/home/${username}/.config/jellyfin/config/network.xml"
-	if [[ -f "${network_xml}" ]]; then
-		urlbase="$(sed -n 's|.*<BaseUrl>\([^<]*\)</BaseUrl>.*|\1|p' "${network_xml}" | head -n 1 || true)"
-	fi
-	zenfw::yaml::update_key "${config_file}" "jellyfin.url" "http://127.0.0.1:${listen}${urlbase}"
-	zenfw::yaml::update_key "${config_file}" "jellyfin.api_key" "${apikey}"
-	zenfw::yaml::update_key "${config_file}" "jellyfin.alias" "jellyfin"
-}
-
-_drop_placeholder_connectors() {
-	local config_file="${1:?}"
-	python3 - "${config_file}" <<'PY'
-from pathlib import Path
-import sys
-import yaml
-
-path = Path(sys.argv[1])
-data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-placeholders = {"", "key", "xxxx", "xxx"}
-changed = False
-for name in list(data):
-    section = data.get(name)
-    if not isinstance(section, dict) or "api_key" not in section:
-        continue
-    value = str(section.get("api_key") or "").strip()
-    if value in placeholders:
-        del data[name]
-        changed = True
-if changed:
-    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-PY
-	zenfw::permission::read_exec::set "${config_file}" "${username}" "${username}"
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_fetch_source
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	_provision_runtime
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
@@ -164,68 +111,36 @@ _remove() {
 	rmdir /scraparr/config /scraparr 2>/dev/null || true
 }
 
-_fetch_source() {
+_provision() {
+	local entrypoint
 	# Source tarball via GitHub API is optional; clone uses git protocol (no rate limit).
-	if app::release::get "${install_dir}" "${app_repo}" source; then
-		return 0
+	if ! app::release::get "${install_dir}" "${app_repo}" source; then
+		zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" false replace ||
+			zenfw::git::clone "${app_repo}" "${install_dir}" "" false replace || return 1
+		app::write_version "$(app::release::detect_version "" "${install_dir}" || true)" || true
 	fi
-	rm -rf "${install_dir:?}"
-	mkdir -p "${install_dir}"
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" ||
-		zenfw::git::clone "${app_repo}" "${install_dir}" || return 1
-	app::write_version "$(app::release::detect_version "" "${install_dir}" || true)" || true
-}
-
-_provision_runtime() {
-	local entrypoint="${install_dir}/src/scraparr/scraparr.py"
+	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	entrypoint="${install_dir}/src/scraparr/scraparr.py"
 	if [[ -f "${entrypoint}" ]] && ! grep -Fq 'os.environ.get("SCRAPARR_CONFIG"' "${entrypoint}"; then
 		sed -i '/^_CONFIG_PATHS = \[$/a\ os.environ.get("SCRAPARR_CONFIG", ""),' "${entrypoint}"
 	fi
-	_patch_runtime_config "${entrypoint}"
+	if [[ -f "${entrypoint}" ]]; then
+		python3 "${app_dir}/lib/patch_entrypoint.py" "${entrypoint}"
+		zenfw::permission::read_exec::set "${entrypoint}" "${username}" "${username}"
+	fi
 	printf '3.12\n' > "${install_dir}/.python-version"
 	if [[ -f "${install_dir}/uv.lock" ]]; then
 		zenfw::workspace::user::run "${username}" "${install_dir}" "UV_PYTHON=3.12 uv sync --frozen" || \
 			zenfw::workspace::user::run "${username}" "${install_dir}" "UV_PYTHON=3.12 uv sync" || {
-			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}")" >&2
 			return 1
 		}
 	else
 		zenfw::workspace::user::run "${username}" "${install_dir}" "UV_PYTHON=3.12 uv sync" || {
-			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_sync_failed_in" "${app_name}" "${install_dir}")" >&2
 			return 1
 		}
 	fi
 	# uv venvs have no pip; pip show scraparr always fails — VERSION comes from runtime detect.
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
-}
-
-_patch_runtime_config() {
-	local entrypoint="${1:-}"
-	[[ -f "${entrypoint}" ]] || return 0
-	python3 - "${entrypoint}" <<'PY'
-from pathlib import Path
-import sys
-
-path = Path(sys.argv[1])
-text = path.read_text(encoding="utf-8")
-if "import os\n" not in text and "import os\r\n" not in text:
-    if "import sys\n" in text:
-        text = text.replace("import sys\n", "import os\nimport sys\n", 1)
-    else:
-        text = "import os\n" + text
-old = 'CONFIG_FILE_LOCATION = "/scraparr/config/config.yaml"'
-new = 'CONFIG_FILE_LOCATION = os.environ.get("SCRAPARR_CONFIG") or "/scraparr/config/config.yaml"'
-if old in text:
-    text = text.replace(old, new, 1)
-needle = "GENERAL = config_file.get('GENERAL', {})"
-repl = (
-    "if 'GENERAL' not in config_file and isinstance(config_file.get('general'), dict):\n"
-    "    config_file['GENERAL'] = config_file['general']\n"
-    "GENERAL = config_file.get('GENERAL', {}) or {}"
-)
-if needle in text and "config_file['GENERAL'] = config_file['general']" not in text:
-    text = text.replace(needle, repl, 1)
-path.write_text(text, encoding="utf-8")
-PY
-	zenfw::permission::read_exec::set "${entrypoint}" "${username}" "${username}"
 }
