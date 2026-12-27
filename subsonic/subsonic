@@ -7,27 +7,37 @@
 set -euo pipefail
 
 _add() {
-	_fetch_standalone
-	_ensure_java
+	_provision
 	_config
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_fetch_standalone
-	_ensure_java
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
 _config() {
-	local default_port music_folder="/home/${username}/medias/libraries/music"
+	local music_folder="/home/${username}/medias/libraries/music"
+	local script="${install_dir}/subsonic.sh"
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")" "${music_folder}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${music_folder}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
-	_patch_sh "${default_port}" "${music_folder}"
+	[[ -f "${script}" ]] || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.subsonic.subsonic_sh_not_found_at" "${app_name}" "${script}")"
+	sed -i \
+		-e "s|^SUBSONIC_HOME=\${SUBSONIC_HOME:-/var/subsonic}|SUBSONIC_HOME=\${SUBSONIC_HOME:-${data_dir}}|" \
+		-e "s|^SUBSONIC_HOST=\${SUBSONIC_HOST:-0.0.0.0}|SUBSONIC_HOST=\${SUBSONIC_HOST:-127.0.0.1}|" \
+		-e "s|^SUBSONIC_PORT=\${SUBSONIC_PORT:-4040}|SUBSONIC_PORT=\${SUBSONIC_PORT:-${default_port}}|" \
+		-e "s|^SUBSONIC_DEFAULT_MUSIC_FOLDER=\${SUBSONIC_DEFAULT_MUSIC_FOLDER:-/var/music}|SUBSONIC_DEFAULT_MUSIC_FOLDER=\${SUBSONIC_DEFAULT_MUSIC_FOLDER:-${music_folder}}|" \
+		-e 's|^JAVA=java$|JAVA=${JAVA:-java}|' \
+		"${script}"
+	sed -i -E \
+		-e 's/(-jar subsonic-booter-jar-with-dependencies\.jar)[[:space:]]*>[[:space:]]*\$\{LOG\}[[:space:]]*2>&1[[:space:]]*&/\1/' \
+		-e 's|^\$\{JAVA\} -Xmx|exec ${JAVA} -Xmx|' \
+		"${script}"
+	sed -i '/# Write pid to pidfile if it is defined\./,$d' "${script}"
 	[[ -f "${env_file}" ]] || : >"${env_file}"
 	rm -rf "${data_dir}/jetty"
 	install -d -m 0755 -o "${username}" -g "${username}" \
@@ -39,78 +49,19 @@ _config() {
 	zenfw::fs::env::set "${env_file}" "JAVA_HOME" "${install_dir}/jre"
 	zenfw::fs::env::set "${env_file}" "JAVA" "${install_dir}/jre/bin/java"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
-	_perm_runtime
+	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	[[ -e "${install_dir}/subsonic.sh" ]] && zenfw::permission::exec_exec::set "${install_dir}/subsonic.sh" "${username}" "${username}"
+	# JRE helpers are absent until Java is provisioned; a failed [[ ]] must not abort set -e.
+	[[ -d "${install_dir}/jre/bin" ]] && zenfw::permission::exec_exec::set "${install_dir}/jre/bin" "${username}" "${username}"
+	[[ -e "${install_dir}/jre/lib/amd64/jspawnhelper" ]] && zenfw::permission::exec_exec::set "${install_dir}/jre/lib/amd64/jspawnhelper" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::generate "${app_name}" false false
 	zenfw::service::manage restart "${service_unit}"
 	zenfw::request::wait::ping "http://127.0.0.1:${default_port}${url_base%/}/" 180 2000 true
 }
 
-_perm_runtime() {
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	if [[ -e "${install_dir}/subsonic.sh" ]]; then
-		zenfw::permission::exec_exec::set "${install_dir}/subsonic.sh" "${username}" "${username}"
-	fi
-	# JRE helpers are absent until _ensure_java finishes; a failed [[ ]] must not abort set -e.
-	if [[ -d "${install_dir}/jre/bin" ]]; then
-		zenfw::permission::exec_exec::set "${install_dir}/jre/bin" "${username}" "${username}"
-	fi
-	if [[ -e "${install_dir}/jre/lib/amd64/jspawnhelper" ]]; then
-		zenfw::permission::exec_exec::set "${install_dir}/jre/lib/amd64/jspawnhelper" "${username}" "${username}"
-	fi
-}
-
-_ensure_java() {
-	local tmpdir tarball jre_root
-	[[ -x "${install_dir}/jre/bin/java" ]] && return 0
-	echo "[subsonic] downloading Java 8 JRE from Azul CDN" >&2
-	tmpdir="$(mktemp -d)"
-	tarball="${tmpdir}/java8.tar.gz"
-	if ! _fetch_java8 "${tarball}"; then
-		rm -rf "${tmpdir}"
-		echo "[subsonic] failed to download Java 8 JRE" >&2
-		return 1
-	fi
-	if ! zenfw::fs::archive::extract "${tarball}" "${tmpdir}/extract"; then
-		rm -rf "${tmpdir}"
-		echo "[subsonic] failed to extract Java 8 JRE" >&2
-		return 1
-	fi
-	jre_root="$(find "${tmpdir}/extract" -type f -path '*/bin/java' -print -quit 2>/dev/null || true)"
-	jre_root="$(dirname "$(dirname "${jre_root}")")"
-	[[ -x "${jre_root}/bin/java" ]] || {
-		rm -rf "${tmpdir}"
-		echo "[subsonic] Java 8 JRE missing after extract" >&2
-		return 1
-	}
-	rm -rf "${install_dir}/jre"
-	zenfw::fs::move "${jre_root}" "${install_dir}/jre"
-	rm -rf "${tmpdir}"
-	if [[ ! -x "${install_dir}/jre/bin/java" ]]; then
-		echo "[subsonic] Java 8 JRE missing after extract" >&2
-		return 1
-	fi
-	echo "[subsonic] Java 8 JRE ready" >&2
-}
-
-# Adoptium /binary/latest 302s to GitHub; use Azul CDN only.
-_fetch_java8() {
-	local dest="${1:?}" url
-	url="$(curl -fsSL --max-time 60 \
-		'https://api.azul.com/metadata/v1/zulu/packages/?java_version=8&os=linux&arch=x64&archive_type=tar.gz&java_package_type=jre&latest=true&release_status=ga&availability_types=CA' \
-		| python3 -c 'import json,sys
-d=json.load(sys.stdin)
-for p in d:
-    n=p.get("name","")
-    if "linux_x64" in n and "-fx-" not in n and "musl" not in n:
-        print(p.get("download_url","")); break')" || true
-	[[ -n "${url}" ]] || url="https://cdn.azul.com/zulu/bin/zulu8.96.0.205-ca-jre8.0.504-linux_x64.tar.gz"
-	echo "[subsonic] fetching ${url}" >&2
-	curl -fsSL -L --max-time 180 -o "${dest}" "${url}"
-}
-
-_fetch_standalone() {
-	local tmpdir base asset archive dest war
+_provision() {
+	local tmpdir base asset archive dest war java_tmp tarball jre_root url f
 	tmpdir="$(mktemp -d)"
 	base="$(app::cfg install.release.base)"
 	asset="$(app::cfg install.release.asset)"
@@ -150,7 +101,7 @@ _fetch_standalone() {
 	}
 	app::version::set "6.1.6"
 	# Firefox rejects Open Sans woff2 kern tables; strip those srcs (keep woff/ttf).
-	# zenfw archive ops require a .zip extension — stage the .war accordingly.
+	# zenfw archive helpers require a .zip extension, so stage the .war accordingly.
 	war="${install_dir}/subsonic.war"
 	if [[ -f "${war}" ]]; then
 		zenfw::fs::copy "${war}" "${tmpdir}/app.zip"
@@ -163,25 +114,28 @@ _fetch_standalone() {
 			zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.subsonic.failed_to_patch_open_sans_woff2" "${app_name}")"
 		zenfw::fs::move "${tmpdir}/app.zip" "${war}"
 	fi
-	_perm_runtime
+	if [[ ! -x "${install_dir}/jre/bin/java" ]]; then
+		java_tmp="$(mktemp -d)"
+		tarball="${java_tmp}/java8.tar.gz"
+		url="$(curl -fsSL --max-time 60 \
+			'https://api.azul.com/metadata/v1/zulu/packages/?java_version=8&os=linux&arch=x64&archive_type=tar.gz&java_package_type=jre&latest=true&release_status=ga&availability_types=CA' \
+			| python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((p.get("download_url","") for p in d if "linux_x64" in p.get("name","") and "-fx-" not in p.get("name","") and "musl" not in p.get("name","")), ""))')" || true
+		[[ -n "${url}" ]] || url="https://cdn.azul.com/zulu/bin/zulu8.96.0.205-ca-jre8.0.504-linux_x64.tar.gz"
+		if ! curl -fsSL -L --max-time 180 -o "${tarball}" "${url}" || ! zenfw::fs::archive::extract "${tarball}" "${java_tmp}/extract"; then
+			rm -rf "${java_tmp}" "${tmpdir}"
+			echo "[subsonic] failed to download or extract Java 8 JRE" >&2
+			return 1
+		fi
+		jre_root="$(find "${java_tmp}/extract" -type f -path '*/bin/java' -print -quit 2>/dev/null || true)"
+		jre_root="$(dirname "$(dirname "${jre_root}")")"
+		rm -rf "${install_dir}/jre"
+		[[ -x "${jre_root}/bin/java" ]] && zenfw::fs::move "${jre_root}" "${install_dir}/jre"
+		rm -rf "${java_tmp}"
+		[[ -x "${install_dir}/jre/bin/java" ]] || { rm -rf "${tmpdir}"; echo "[subsonic] Java 8 JRE missing after extract" >&2; return 1; }
+	fi
+	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	[[ -e "${install_dir}/subsonic.sh" ]] && zenfw::permission::exec_exec::set "${install_dir}/subsonic.sh" "${username}" "${username}"
+	[[ -d "${install_dir}/jre/bin" ]] && zenfw::permission::exec_exec::set "${install_dir}/jre/bin" "${username}" "${username}"
+	[[ -e "${install_dir}/jre/lib/amd64/jspawnhelper" ]] && zenfw::permission::exec_exec::set "${install_dir}/jre/lib/amd64/jspawnhelper" "${username}" "${username}"
 	rm -rf "${tmpdir}"
-}
-
-_patch_sh() {
-	local port="${1:?}" music_folder="${2:?}" script="${install_dir}/subsonic.sh"
-	[[ -f "${script}" ]] || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.subsonic.subsonic_sh_not_found_at" "${app_name}" "${script}")"
-	sed -i \
-		-e "s|^SUBSONIC_HOME=\${SUBSONIC_HOME:-/var/subsonic}|SUBSONIC_HOME=\${SUBSONIC_HOME:-${data_dir}}|" \
-		-e "s|^SUBSONIC_HOST=\${SUBSONIC_HOST:-0.0.0.0}|SUBSONIC_HOST=\${SUBSONIC_HOST:-127.0.0.1}|" \
-		-e "s|^SUBSONIC_PORT=\${SUBSONIC_PORT:-4040}|SUBSONIC_PORT=\${SUBSONIC_PORT:-${port}}|" \
-		-e "s|^SUBSONIC_DEFAULT_MUSIC_FOLDER=\${SUBSONIC_DEFAULT_MUSIC_FOLDER:-/var/music}|SUBSONIC_DEFAULT_MUSIC_FOLDER=\${SUBSONIC_DEFAULT_MUSIC_FOLDER:-${music_folder}}|" \
-		-e 's|^JAVA=java$|JAVA=${JAVA:-java}|' \
-		"${script}"
-	sed -i -E \
-		-e 's/(-jar subsonic-booter-jar-with-dependencies\.jar)[[:space:]]*>[[:space:]]*\$\{LOG\}[[:space:]]*2>&1[[:space:]]*&/\1/' \
-		-e 's|^\$\{JAVA\} -Xmx|exec ${JAVA} -Xmx|' \
-		"${script}"
-	sed -i '/# Write pid to pidfile if it is defined\./,$d' "${script}"
-	_perm_runtime
 }
