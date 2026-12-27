@@ -7,17 +7,14 @@
 set -euo pipefail
 
 _add() {
-	_fetch_package
+	_provision
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
 
 _config() {
-	local default_port
 	mkdir -p "${data_dir}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	mkdir -p "$(dirname "${env_file}")"
 	[[ -f "${env_file}" ]] || : >"${env_file}"
 	zenfw::fs::env::set "${env_file}" "TUNARR_BIND_ADDR" "127.0.0.1"
@@ -31,12 +28,12 @@ _config() {
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_fetch_package
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
-_fetch_package() {
+_provision() {
 	local tmpdir bin
 	tmpdir="$(mktemp -d)"
 	app::release::get "${tmpdir}"
@@ -55,7 +52,7 @@ _fetch_package() {
 		[[ -n "${bin}" ]] || bin="$(find "${tmpdir}" -type f -name 'tunarr*' ! -name '*.tar.gz' ! -name '*.exe' ! -name 'meilisearch' -print -quit 2>/dev/null || true)"
 	fi
 	[[ -n "${bin}" && -f "${bin}" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.tunarr.tunarr_binary_missing_after_extract" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.tunarr.tunarr_binary_missing_after_extract" "${app_name}")" >&2
 		rm -rf "${tmpdir}"
 		return 1
 	}
