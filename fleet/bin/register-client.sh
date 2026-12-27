@@ -37,8 +37,8 @@ trap 'rm -f "${jar}"' EXIT
 port_from_env() {
 	local key="${1:?}" val=""
 	[[ -f "${client_env}" ]] || return 1
-	val="$(zenfw::fs::env::get "${client_env}" "${key}" 2>/dev/null || true)"
-	val="${val//[^0-9]/}"
+	val="$(zenfw::fs::env::get "${client_env}" "${key}" optional)"
+	val="$(zenfw::software::port::digits "${val}" 2>/dev/null || true)"
 	[[ -n "${val}" ]] || return 1
 	printf '%s' "${val}"
 }
@@ -61,7 +61,7 @@ m=re.search(r"[\"'\'']daemon_port[\"'\'']\s*:\s*(\d+)", text)
 print(m.group(1) if m else "")
 ' "${conf}" 2>/dev/null || true)"
 	fi
-	port="${port//[^0-9]/}"
+	port="$(zenfw::software::port::digits "${port}" 2>/dev/null || true)"
 	[[ -n "${port}" ]] || port="58846"
 	printf '%s' "${port}"
 }
@@ -88,7 +88,7 @@ client_base_url() {
 	local port base prefix
 	case "${kind}" in
 	jdownloader)
-		base="$(zenfw::fs::env::get "${client_env}" "JD_API_URL" 2>/dev/null || true)"
+		base="$(zenfw::fs::env::get "${client_env}" "JD_API_URL" optional)"
 		if [[ -z "${base}" ]]; then
 			port="$(client_port)" || return 1
 			base="http://127.0.0.1:${port}"
@@ -115,8 +115,8 @@ client_base_url() {
 fleet_port() {
 	local port=""
 	[[ -f "${fleet_config}" ]] && port="$(zenfw::yaml::get_key "${fleet_config}" 'listen.port' 2>/dev/null || true)"
-	[[ -z "${port}" && -f "${fleet_env}" ]] && port="$(zenfw::fs::env::get "${fleet_env}" "PORT" 2>/dev/null || true)"
-	port="${port//[^0-9]/}"
+	[[ -z "${port}" && -f "${fleet_env}" ]] && port="$(zenfw::fs::env::get "${fleet_env}" "PORT" optional)"
+	port="$(zenfw::software::port::digits "${port}" 2>/dev/null || true)"
 	[[ -n "${port}" ]] || return 1
 	printf '%s' "${port}"
 }

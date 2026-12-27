@@ -6,7 +6,7 @@ runtime:
 dependencies:
   apt:
     common:
-      packages: curl ca-certificates dpkg git
+      packages: curl ca-certificates dpkg git python3
 install:
   layout:
     install_dir: /opt/%i/fleet
@@ -63,6 +63,8 @@ files:
   config:
     - /home/%i/.krate/applications/fleet.env
     - /home/%i/.config/fleet/config.yaml
+    - /home/%i/.config/fleet
+    - /home/%i/.cache/fleet
   database:
     - /home/%i/.local/share/fleet
   proxy:
