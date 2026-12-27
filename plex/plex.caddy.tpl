@@ -1,6 +1,12 @@
-# Legacy path/host fragment template — unused for UI.
-# Plex Web has no BaseUrl; zenfw::proxy::generate writes a dedicated site block
-# (plex_site.caddy.tpl → /etc/caddy/users/plex-{user}.caddy) at https://plex-{user}.{apex}/
-# or skips UI proxy so clients use the WAN port (customConnections).
-#
-# Kept so resolve_app_caddy_template still finds a file; generate short-circuits for plex.
+# Dedicated UI host at site root (no path prefix — PMS has no BaseUrl).
+{{HOST}} {
+	{{TLS_DIRECTIVE}}
+	reverse_proxy {{UPSTREAM}} {
+		flush_interval -1
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+		header_up Accept-Encoding identity
+		header_down -x-webkit-csp
+		header_down -content-security-policy
+	}
+}

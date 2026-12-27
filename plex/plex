@@ -5,25 +5,10 @@
 # @description Plex — apt, Preferences, claim, VPN. FriendlyName: Pseudorandom → PLEX_SERVER_NAME.
 # shellcheck disable=SC2154
 set -euo pipefail
-readonly _plex_bind_port=32400
-_server_name() {
-	local raw="" name=""
-	[[ -n "${env_file:-}" && -f "${env_file}" ]] &&
-		name="$(sed -n "s/^PLEX_SERVER_NAME=['\"]*\\([^'\"]*\\).*/\\1/p" "${env_file}" | head -n1 || true)"
-	if [[ -z "${name}" ]]; then
-		raw="$(curl -4 -fsS --connect-timeout 4 \
-			'https://pseudorandom.aditsystems.de/containername?separator=-' 2>/dev/null || true)"
-		raw="${raw%%$'\n'*}"; raw="${raw//$'\r'/}"
-		[[ "${raw}" =~ ^[A-Za-z0-9_-]+$ ]] || raw=""
-		[[ -z "${raw}" && -r /etc/krate/environment.d/license.json ]] &&
-			raw="$(sed -n 's/.*"friendly_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /etc/krate/environment.d/license.json | head -n1 || true)"
-		raw="${raw:-${instance_name:-Plex}}"
-		name="$(printf '%s' "${raw}" | sed 's/[-_]/ /g; s/\b\(.\)/\u\1/g')"
-		[[ -n "${env_file:-}" && -n "${name}" ]] &&
-			zenfw::fs::env::set "${env_file}" PLEX_SERVER_NAME "${name}" 2>/dev/null || true
-	fi
-	printf '%s' "${name}"
-}
+# shellcheck source=/dev/null
+. "${app_dir}/lib/runtime.sh"
+# shellcheck source=/dev/null
+. "${app_dir}/lib/secure.sh"
 
 _add() {
 	zenfw::service::manage stop plexmediaserver.service 2>/dev/null || true
@@ -33,6 +18,7 @@ _add() {
 	_secure
 	_config proxy_only
 }
+
 _update() {
 	zenfw::service::manage stop "${service_unit}"
 	_config prefs_only
@@ -41,79 +27,25 @@ _update() {
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
-# HTTP readiness: host loopback, or inside the VPN netns when the route is enabled.
-_wait_http_ready() {
-	local port="$1" path="${2:-/}" timeout_sec="${3:-120}" start now code
-	path="${path:-/}"
-	[[ "${path}" == /* ]] || path="/${path}"
-	if zenfw::vpn::route get plex "${username}" >/dev/null 2>&1; then
-		zenfw::vpn::route wait-listen plex "${username}" "${port}" "${timeout_sec}" >/dev/null 2>&1 || true
-		start=$(date +%s)
-		while :; do
-			now=$(date +%s)
-			(( now - start < timeout_sec )) || return 1
-			code="$(zenfw::vpn::route exec plex "${username}" -- \
-				curl -4 -fsS -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 \
-				"http://127.0.0.1:${port}${path}" 2>/dev/null || printf '000')"
-			[[ "${code}" =~ ^[23][0-9][0-9]$ ]] && return 0
-			sleep 1
-		done
-	fi
-	zenfw::request::wait::ping "http://127.0.0.1:${port}${path}" "${timeout_sec}" 1000 false
-}
-
-# WAN listen port for customConnections / ManualPortMapping / vpn DNAT (never 0).
-_wan_port() {
-	local p="${service_default_port:-${PORT:-}}"
-	p="${p//[^0-9]/}"
-	# "0" is set-but-invalid (: "${p:=x}" would keep it); require 1–65535.
-	if [[ "${p}" =~ ^[1-9][0-9]{0,4}$ ]] && ((p <= 65535)); then
-		printf '%s' "${p}"
-		return 0
-	fi
-	printf '%s' "${_plex_bind_port}"
-}
-
-_public_url() {
-	local host="" public_port ph="${proxy_host:-${ZEN_PROXY_HOST:-}}"
-	local ub="${url_base:-${ZEN_URL_BASE:-}}"
-	public_port="$(_wan_port)"
-	# Dedicated UI host only when url_base is explicitly "/" (real DNS apex).
-	if [[ -n "${ph}" && "${ub}" == "/" ]]; then
-		ph="${ph#https://}"
-		ph="${ph#http://}"
-		ph="${ph%%/*}"
-		[[ -n "${ph}" ]] && printf 'https://%s' "${ph}" && return 0
-	fi
-	[[ -r /etc/caddy/environment ]] &&
-		host="$(sed -n 's/^[[:space:]]*DOMAIN=//p' /etc/caddy/environment | tail -n1 || true)"
-	host="${host//[\"\']/}"
-	[[ -n "${host}" ]] || host="$(curl -4 -fsS --connect-timeout 2 https://api.ipify.org 2>/dev/null || true)"
-	[[ -n "${host}" ]] || return 0
-	printf 'http://%s:%s' "${host}" "${public_port}"
-}
-
-# mode: all | prefs_only | proxy_only — channel 8 = Plex Pass (-b beta / is_prerelease).
 _config() {
 	local mode="${1:-all}" public_port prefs_dir backup plex_user custom channel=16 tpl friendly
-	public_port="$(_wan_port)"
+	public_port="$(plex_wan_port)"
 	: "${config_xml:?plex: missing Preferences path (files.config → config_xml)}"
 	prefs_dir="$(dirname "${config_xml}")"
 	backup="${prefs_dir}/Plug-in Support/Databases/backup"
 	tpl="${app_dir}/preferences.tpl"
 	case "${branch:-main}" in [Bb]eta | [Pp]lex-[Pp]ass | [Pp]lexpass | [Pp]ass | 8) channel=8 ;; esac
 	case "${is_prerelease:-false}" in 1 | true | TRUE | yes | YES) channel=8 ;; esac
-	friendly="$(_server_name)"
+	friendly="$(plex_server_name)"
 	plex_user="${email:-${username}}"
-	custom="$(_public_url || true)"
-
+	custom="$(plex_public_url || true)"
 	if [[ "${mode}" != "proxy_only" ]]; then
 		mkdir -p "${install_dir}" "${data_dir}/cache" "${data_dir}/tmp" "${prefs_dir}" "${backup}"
 		zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 		zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 		if [[ ! -f "${config_xml}" ]]; then
 			[[ -f "${tpl}" ]] || {
-				printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.plex.missing_template" "${app_name}" "${tpl}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+				printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.plex.missing_template" "${app_name}" "${tpl}")" >&2
 				return 1
 			}
 			sed -e "s|__KRATE_HTTP_PORT__|${public_port}|g" -e "s|__KRATE_INSTANCE_NAME__|${friendly}|g" \
@@ -138,7 +70,6 @@ _config() {
 		zenfw::vault::save "${username}.${app_name}" "${user_password}" application 2>/dev/null || true
 	fi
 	[[ "${mode}" == "prefs_only" ]] && return 0
-	# Empty url_base = no dedicated host (IP-only): drop path UI proxy; clients use WAN port.
 	local ub="${url_base:-${ZEN_URL_BASE:-}}" ph="${proxy_host:-${ZEN_PROXY_HOST:-}}"
 	if [[ -z "${ub}" ]]; then
 		zenfw::proxy::remove "${app_name}" "${username}" || true
@@ -149,122 +80,6 @@ _config() {
 	zenfw::service::manage restart "${service_unit}" 600 || true
 }
 
-_prompt_claim() {
-	while [[ -z "${license_key:-}" ]]; do
-		printf 'Plex claim token: ' >/dev/tty
-		# shellcheck disable=SC2162
-		IFS= read -r license_key </dev/tty || return 1
-		license_key="${license_key#"${license_key%%[![:space:]]*}"}"
-		license_key="${license_key%"${license_key##*[![:space:]]}"}"
-	done
-}
-
-# Claim on /dev/tty; VPN ensure before plex.tv exchange.
 _secure() {
-	local public_port response="" auth plex_user plex_mail machine anon custom ip args out rc attempt=0 had_cli=0 msg
-	public_port="$(_wan_port)"
-	: "${config_xml:?plex: missing Preferences path (files.config → config_xml)}"
-	[[ -n "${license_key:-}" ]] && had_cli=1
-
-	zenfw::vpn::route get plex "${username}" >/dev/null 2>&1 &&
-		{ zenfw::vpn::ensure::plex-route "${username}" --listen-port "${public_port}" || return 1; }
-	[[ -f "${config_xml}" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.plex.missing_preferences" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
-	}
-
-	machine="$(sed -n 's/.*ProcessedMachineIdentifier="\([^"]*\)".*/\1/p' "${config_xml}" | head -n1 || true)"
-	anon="$(sed -n 's/.*AnonymousMachineIdentifier="\([^"]*\)".*/\1/p' "${config_xml}" | head -n1 || true)"
-	[[ -n "${machine}" ]] || machine="$(command -v uuidgen >/dev/null && uuidgen || cat /proc/sys/kernel/random/uuid 2>/dev/null || true)"
-	[[ -n "${anon}" ]] || anon="$(command -v uuidgen >/dev/null && uuidgen || cat /proc/sys/kernel/random/uuid 2>/dev/null || true)"
-	for a in ProcessedMachineIdentifier AnonymousMachineIdentifier; do
-		grep -q "${a}=" "${config_xml}" || sed -i "s|<Preferences |<Preferences ${a}=\"\" |" "${config_xml}"
-	done
-	app::update::xml ProcessedMachineIdentifier "${machine}"
-	app::update::xml AnonymousMachineIdentifier "${anon}"
-
-	if [[ -z "${license_key:-}" ]]; then
-		if [[ "${action:-add}" == "update" ]] ||
-			! { [[ -c /dev/tty && -r /dev/tty && -w /dev/tty ]] && tty </dev/tty >/dev/null 2>&1; }; then
-			[[ "${action:-add}" != "update" ]] &&
-				printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.plex.claim_deferred" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')"
-			zenfw::service::manage restart "${service_unit}" 600 || true
-			_wait_http_ready "${_plex_bind_port}" "/" 120 || true
-			return 0
-		fi
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.info.plex.claim_prompt" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >/dev/tty
-		_prompt_claim || return 1
-	fi
-
-	while ((attempt < 3)); do
-		attempt=$((attempt + 1))
-		ip="$(dig +short @1.1.1.1 plex.tv A 2>/dev/null | awk '/^[0-9.]+$/{print; exit}')"
-		[[ -z "${ip}" ]] && ip="$(getent ahostsv4 plex.tv 2>/dev/null | awk '{print $1; exit}')"
-		args=(-4 -fsS -X POST
-			-H "X-Plex-Client-Identifier: ${machine}"
-			-H 'X-Plex-Product: Plex Media Server'
-			-H 'X-Plex-Provides: server'
-			-H 'X-Plex-Version: 1.1'
-			-H 'X-Plex-Platform: Linux'
-			-H 'X-Plex-Device: Linux'
-			-H 'X-Plex-Device-Name: PlexMediaServer')
-		[[ -n "${ip}" ]] && args+=(--resolve "plex.tv:443:${ip}" --resolve "plex.tv:80:${ip}")
-		set +e
-		if zenfw::vpn::route get plex "${username}" >/dev/null 2>&1; then
-			out="$(zenfw::vpn::route exec plex "${username}" -- curl "${args[@]}" \
-				"https://plex.tv/api/claim/exchange?token=${license_key}" 2>&1)"
-		else
-			out="$(curl "${args[@]}" "https://plex.tv/api/claim/exchange?token=${license_key}" 2>&1)"
-		fi
-		rc=$?
-		set -e
-		response="${out}"
-		((rc == 0)) && [[ -n "${response}" ]] && break
-		msg="$(zenfw::intl::trans "lifecycle.error.plex.claim_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')"
-		printf '%s\n%s\n' "${msg}" "${response}" >/dev/tty 2>/dev/null || printf '%s\n%s\n' "${msg}" "${response}" >&2
-		((attempt >= 3)) && return 1
-		((had_cli)) && ! { [[ -c /dev/tty && -r /dev/tty && -w /dev/tty ]] && tty </dev/tty >/dev/null 2>&1; } && return 1
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.info.plex.claim_retry" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >/dev/tty
-		license_key=""
-		_prompt_claim || return 1
-		had_cli=0
-	done
-
-	zenfw::vpn::route get plex "${username}" >/dev/null 2>&1 &&
-		zenfw::vpn::route reconcile >/dev/null 2>&1 || true
-
-	auth="$(zenfw::json::extract "${response}" authToken 2>/dev/null || true)"
-	[[ -z "${auth}" ]] && auth="$(zenfw::json::extract "${response}" authenticationToken 2>/dev/null || true)"
-	[[ -z "${auth}" ]] && auth="$(printf '%s' "${response}" | sed -n 's/.*authToken="\([^"]*\)".*/\1/p' | head -n1 || true)"
-	[[ -z "${auth}" ]] && auth="$(printf '%s' "${response}" | sed -n 's/.*<authentication-token>\([^<]*\)<\/authentication-token>.*/\1/p' | head -n1 || true)"
-	[[ -n "${auth}" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.plex.claim_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
-	}
-	plex_user="$(zenfw::json::extract "${response}" username 2>/dev/null || true)"
-	[[ -z "${plex_user}" ]] && plex_user="$(printf '%s' "${response}" | sed -n 's/.*username="\([^"]*\)".*/\1/p' | head -n1 || true)"
-	plex_mail="$(zenfw::json::extract "${response}" email 2>/dev/null || true)"
-	[[ -z "${plex_mail}" ]] && plex_mail="$(printf '%s' "${response}" | sed -n 's/.*email="\([^"]*\)".*/\1/p' | head -n1 || true)"
-	plex_user="${plex_user:-${email:-${username}}}"
-	plex_mail="${plex_mail:-${email}}"
-
-	for a in PlexOnlineToken PlexOnlineUsername PlexOnlineMail PublishServerOnPlexOnlineKey customConnections; do
-		grep -q "${a}=" "${config_xml}" || sed -i "s|<Preferences |<Preferences ${a}=\"\" |" "${config_xml}"
-	done
-	app::update::xml PlexOnlineToken "${auth}"
-	app::update::xml PlexOnlineUsername "${plex_user}"
-	[[ -n "${plex_mail}" ]] && app::update::xml PlexOnlineMail "${plex_mail}"
-	app::update::xml PublishServerOnPlexOnlineKey "1"
-	app::update::xml AcceptedEULA "1"
-	custom="$(_public_url || true)"
-	[[ -n "${custom}" ]] && app::update::xml customConnections "${custom}"
-	if printf '%s' "${response}" | grep -Eiq 'subscriptionActive[[:space:]]*:[[:space:]]*true|plex.?pass|"subscription"'; then
-		app::update::xml ButlerUpdateChannel "8"
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.success.plex.pass_detected" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')"
-	fi
-	app::update::xml FriendlyName "$(_server_name)"
-	zenfw::permission::read_exec::set "${config_xml}" "${username}" "${username}"
-	printf '%s\n' "$(zenfw::intl::trans "lifecycle.success.plex.claimed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')"
-	zenfw::service::manage restart "${service_unit}" 600
-	_wait_http_ready "${_plex_bind_port}" "/" 120 || true
+	plex_secure
 }
