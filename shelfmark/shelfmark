@@ -16,24 +16,16 @@ _add() {
 }
 
 _config() {
-	local default_port base runtime_tmp
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
+	local base runtime_tmp ver="" url
 	base="${url_base%/}"
 	[[ "${base}" == "/" ]] && base=""
 	runtime_tmp="/home/${username}/.tmp/shelfmark"
-
-	mkdir -p \
-		"${data_dir}" \
-		"${data_dir}/logs" \
-		"${runtime_tmp}/seleniumbase/downloaded_files" \
-		"${runtime_tmp}/seleniumbase/archived_files" \
-		"/home/${username}/medias/libraries/books" \
+	mkdir -p "${data_dir}" "${data_dir}/logs" "${runtime_tmp}/seleniumbase/downloaded_files" \
+		"${runtime_tmp}/seleniumbase/archived_files" "/home/${username}/medias/libraries/books" \
 		"$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "${runtime_tmp}" "${username}" "${username}"
 	zenfw::permission::read_exec::set "/home/${username}/medias/libraries/books" "${username}" "${username}"
-
 	zenfw::fs::env::set "${env_file}" "CONFIG_DIR" "${data_dir}"
 	zenfw::fs::env::set "${env_file}" "LOG_ROOT" "${data_dir}/logs"
 	zenfw::fs::env::set "${env_file}" "TMP_DIR" "${runtime_tmp}"
@@ -46,16 +38,25 @@ _config() {
 	zenfw::fs::env::set "${env_file}" "ENABLE_LOGGING" "true"
 	zenfw::fs::env::set "${env_file}" "DOCKERMODE" "false"
 	zenfw::fs::env::set "${env_file}" "ONBOARDING" "true"
-	# The lite runtime avoids Shelfmark's tightly pinned Chromium stack.
-	# FlareSolverr can be configured from Shelfmark's Advanced settings when needed.
 	zenfw::fs::env::set "${env_file}" "USING_EXTERNAL_BYPASSER" "true"
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
-
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::generate "${app_name}" false false
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
-	_wait_ui "${default_port}"
-	_write_version
+	url="http://127.0.0.1:${default_port}${url_base%/}/"
+	zenfw::request::wait::ping "${url}" 90 1000 false || \
+		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shelfmark.web_ui_did_not_become_ready" "${app_name}")"
+	if [[ -d "${install_dir}/.git" ]]; then
+		# Shallow clones omit tags, so describe would otherwise stamp a commit hash.
+		zenfw::workspace::user::run "${username}" "${install_dir}" "git fetch --tags --force" >/dev/null 2>&1 || true
+		ver="$(zenfw::git::describe "${install_dir}" 2>/dev/null || true)"
+		if [[ -z "${ver}" ]]; then
+			ver="$(git -C "${install_dir}" tag --list 'v*' --sort=-v:refname | head -n 1 || true)"
+		fi
+	fi
+	ver="${ver#v}"
+	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+ ]] || ver=""
+	app::write_version "${ver}" || true
 }
 
 _update() {
@@ -66,114 +67,65 @@ _update() {
 }
 
 _remove() {
-	# Lifecycle stops the unit after the handler, so gunicorn still holds the
-	# control socket here. Stop first, then drop the leftover home directory.
+	# Lifecycle stops the unit after the handler; gunicorn still holds the control socket.
 	zenfw::service::manage stop "${service_unit}" || true
 	rm -f "/home/${username}/.gunicorn/gunicorn.ctl"
 	rmdir "/home/${username}/.gunicorn" 2>/dev/null || true
 }
 
-_tag_is_prerelease() {
-	local tag="${1,,}"
-	[[ "${tag}" =~ (alpha|beta|rc|dev|pre|nightly) ]]
-}
-
-_latest_github_tag() {
-	local want_pre="${1:?}" tag="" latest_stable="" latest_pre=""
-	while IFS= read -r tag; do
-		[[ "${tag}" =~ ^v?[0-9] ]] || continue
-		if _tag_is_prerelease "${tag}"; then
-			latest_pre="${tag}"
-		else
-			latest_stable="${tag}"
-		fi
-	done < <(git ls-remote --tags --refs "https://github.com/${app_repo}.git" 2>/dev/null |
-		awk '{print $2}' | sed 's#^refs/tags/##' | sort -V)
-	if [[ "${want_pre}" == "1" && -n "${latest_pre}" ]]; then
-		printf '%s\n' "${latest_pre}"
-	else
-		printf '%s\n' "${latest_stable}"
-	fi
-}
-
-_clone_ref() {
-	local ref="${1:?}"
-	zenfw::git::clone "${app_repo}" "${install_dir}" "${ref}"
-}
-
-_fetch_source() {
-	# Clone only: GitHub source tarball burns the unauthenticated API quota.
+_provision() {
+	local build_env frontend_dir ref tag="" want_pre latest_stable="" latest_pre=""
+	frontend_dir="${install_dir}/src/frontend"
+	rm -rf "${install_dir:?}" 2>/dev/null || true
+	mkdir -p "${install_dir}"
+	# Clone only: GitHub source tarball burns unauthenticated API quota.
 	# Manifest channel tokens are not git branches; resolve them to release tags.
-	local ref tag=""
 	ref="$(app::update_branch)"
 	case "${ref}" in
-	release)
-		tag="$(_latest_github_tag 0)"
-		;;
-	prerelease)
-		tag="$(_latest_github_tag 1)"
-		;;
+	release) want_pre=0 ;;
+	prerelease) want_pre=1 ;;
+	*) want_pre="" ;;
 	esac
+	if [[ -n "${want_pre}" ]]; then
+		while IFS= read -r tag; do
+			[[ "${tag}" =~ ^v?[0-9] ]] || continue
+			if [[ "${tag,,}" =~ (alpha|beta|rc|dev|pre|nightly) ]]; then
+				latest_pre="${tag}"
+			else
+				latest_stable="${tag}"
+			fi
+		done < <(git ls-remote --tags --refs "https://github.com/${app_repo}.git" 2>/dev/null |
+			awk '{print $2}' | sed 's#^refs/tags/##' | sort -V)
+		if [[ "${want_pre}" == "1" && -n "${latest_pre}" ]]; then
+			tag="${latest_pre}"
+		else
+			tag="${latest_stable}"
+		fi
+	fi
 	if [[ -n "${tag}" ]]; then
-		_clone_ref "${tag}" || return 1
+		zenfw::git::clone "${app_repo}" "${install_dir}" "${tag}" false replace || return 1
 	elif [[ "${ref}" == "release" || "${ref}" == "prerelease" ]]; then
 		return 1
 	elif [[ -n "${ref}" ]]; then
-		_clone_ref "${ref}" || zenfw::git::clone "${app_repo}" "${install_dir}" || return 1
+		zenfw::git::clone "${app_repo}" "${install_dir}" "${ref}" false replace || zenfw::git::clone "${app_repo}" "${install_dir}" "" false replace || return 1
 	else
-		zenfw::git::clone "${app_repo}" "${install_dir}" || return 1
+		zenfw::git::clone "${app_repo}" "${install_dir}" "" false replace || return 1
 	fi
-}
-
-_write_version() {
-	local ver=""
-	if [[ -d "${install_dir}/.git" ]]; then
-		# Shallow clones omit tags, so describe would otherwise stamp a commit hash.
-		zenfw::workspace::user::run "${username}" "${install_dir}" "git fetch --tags --force" >/dev/null 2>&1 || true
-		ver="$(git -C "${install_dir}" describe --tags --abbrev=0 2>/dev/null || true)"
-		if [[ -z "${ver}" ]]; then
-			ver="$(git -C "${install_dir}" tag --list 'v*' --sort=-v:refname | head -n 1 || true)"
-		fi
-	fi
-	ver="${ver#v}"
-	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+ ]] || ver=""
-	app::write_version "${ver}" || true
-}
-
-_wait_ui() {
-	local default_port="${1:?}" url
-	url="http://127.0.0.1:${default_port}${url_base%/}/"
-	zenfw::request::wait::ping "${url}" 90 1000 false || \
-		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.shelfmark.web_ui_did_not_become_ready" "${app_name}")"
-}
-
-_provision() {
-	local build_env frontend_dir
-	frontend_dir="${install_dir}/src/frontend"
-
-	rm -rf "${install_dir:?}" 2>/dev/null || true
-	mkdir -p "${install_dir}"
-	_fetch_source
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	printf '%s\n' "${_PYTHON_VERSION}" >"${install_dir}/.python-version"
 	chown "${username}:${username}" "${install_dir}/.python-version"
 	chmod 644 "${install_dir}/.python-version"
 	zenfw::workspace::pnpm::prepare "${username}"
-
-	printf '%s\n' \
-		"$(zenfw::intl::trans "lifecycle.hint.shelfmark.build_wait" "${url_base}" 2>/dev/null | awk 'NR==1{print; exit}')"
-
+	printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.shelfmark.build_wait" "${url_base}")"
 	if ! zenfw::workspace::user::run "${username}" "${install_dir}" \
 		"curl -LsSf https://astral.sh/uv/install.sh -o .uv-install.sh && \
 		env UV_INSTALL_DIR='${install_dir}/.uv-bin' UV_NO_MODIFY_PATH=1 sh .uv-install.sh && \
 		rm -f .uv-install.sh && \
 		'${install_dir}/.uv-bin/uv' python install '${_PYTHON_VERSION}' && \
 		UV_PYTHON='${_PYTHON_VERSION}' '${install_dir}/.uv-bin/uv' sync --frozen --no-dev"; then
-		printf '%s\n' \
-			"$(zenfw::intl::trans "lifecycle.error.shelfmark.python_provision_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shelfmark.python_provision_failed" "${app_name}")" >&2
 		return 1
 	fi
-
 	cat >"${frontend_dir}/.npmrc" <<EOF
 engine-strict=false
 strict-dep-builds=false
@@ -186,13 +138,11 @@ EOF
 	zenfw::permission::read_exec::set "${frontend_dir}/.npmrc" "${username}" "${username}"
 	build_env="PNPM_HOME=/home/${username}/.local/share/pnpm CI=true HUSKY=0"
 	if ! zenfw::workspace::node::build "${frontend_dir}" "${username}" build "${build_env}"; then
-		printf '%s\n' \
-			"$(zenfw::intl::trans "lifecycle.error.shelfmark.frontend_build_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shelfmark.frontend_build_failed" "${app_name}")" >&2
 		return 1
 	fi
 	rm -rf "${install_dir}/frontend-dist"
 	zenfw::fs::copy "${frontend_dir}/dist" "${install_dir}/frontend-dist"
-
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
 }
