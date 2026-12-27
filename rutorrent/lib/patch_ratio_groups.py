@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Make ruTorrent ratio groups work on rTorrent 0.15.x and 0.16.x.
 
-Novik's getRatioGroupCommand used to pick group2.* for iVersion >= 0x904.
-Those aliases are stubbed on 0.15.x and removed on 0.16.x. Upstream now
-always uses group.* and adapts the .set argument shape by version
-(bare value on 0.15, (target, value) on 0.16+). Apply that fix after
-each Novik sync so a stale tip cannot break ratio groups again.
+Older Novik tips picked group2.* for iVersion >= 0x904. Those aliases are
+stubbed on 0.15.x and removed on 0.16.x. Current master is version-aware:
+group2.* below 0.15, group.* on 0.15 with a bare .set value, and (target,
+value) on 0.16+. Apply the older-tree fix after each sync; leave a helper
+that already handles 0.15/0.16 unchanged.
 
 Idempotent: exits 0 with no writes when already patched.
 """
@@ -20,7 +20,7 @@ from typing import Optional
 FIXED_HELPER = '''\
 \tpublic function getRatioGroupCommand($ratio,$cmd,$args)
 \t{
-\t\t// KRATE: always use canonical group.* (legacy aliases are stubbed on 0.15 / gone on 0.16).
+\t\t// KRATE: always use canonical group.* (group2 aliases are stubbed on 0.15 / gone on 0.16).
 \t\t// 0.16+ .set needs (target, value); 0.15.x needs the bare value.
 \t\tif(($this->iVersion >= 0x1000) && (substr($cmd, -4) === ".set"))
 \t\t{
@@ -32,12 +32,13 @@ FIXED_HELPER = '''\
 '''
 
 RATIO_CMDS_BLOCK = re.compile(
-    r"\n\tprivate \$ratioCmds = array\s*\([\s\S]*?\);\s*\n",
+    r"\n[ \t]*private \$ratioCmds = array\s*\([\s\S]*?\);\s*\n",
     re.MULTILINE,
 )
 
+# Match tab-indented and 4-space helpers; the closing brace uses the same indent.
 HELPER_RE = re.compile(
-    r"\tpublic function getRatioGroupCommand\(\$ratio,\$cmd,\$args\)\s*\{[\s\S]*?\n\t\}",
+    r"^([ \t]*)public function getRatioGroupCommand\(\$ratio,\s*\$cmd,\s*\$args\)\s*\{[\s\S]*?^\1\}",
     re.MULTILINE,
 )
 
@@ -45,23 +46,27 @@ HELPER_RE = re.compile(
 RATIO_SET_CALLS = (
     (
         re.compile(
-            r"getRatioGroupCommand\(\"rat_\"\.\$i,'ratio\.min\.set',array\(\"\",\$rat\[\"min\"\]\)\)"
+            r"getRatioGroupCommand\(\s*\"rat_\"\s*\.\s*\$i\s*,\s*'ratio\.min\.set'\s*,\s*array\(\s*\"\"\s*,\s*\$rat\[\"min\"\]\s*\)\s*\)"
         ),
         'getRatioGroupCommand("rat_".$i,\'ratio.min.set\',$rat["min"])',
     ),
     (
         re.compile(
-            r"getRatioGroupCommand\(\"rat_\"\.\$i,'ratio\.max\.set',array\(\"\",\$rat\[\"max\"\]\)\)"
+            r"getRatioGroupCommand\(\s*\"rat_\"\s*\.\s*\$i\s*,\s*'ratio\.max\.set'\s*,\s*array\(\s*\"\"\s*,\s*\$rat\[\"max\"\]\s*\)\s*\)"
         ),
         'getRatioGroupCommand("rat_".$i,\'ratio.max.set\',$rat["max"])',
     ),
     (
         re.compile(
-            r"getRatioGroupCommand\(\"rat_\"\.\$i,'ratio\.upload\.set',array\(\"\",floatval\(\$rat\[\"upload\"\]\*1024\*1024\*1024\)\)\)"
+            r"getRatioGroupCommand\(\s*\"rat_\"\s*\.\s*\$i\s*,\s*'ratio\.upload\.set'\s*,\s*array\(\s*\"\"\s*,\s*floatval\(\s*\$rat\[\"upload\"\]\s*\*\s*1024\s*\*\s*1024\s*\*\s*1024\s*\)\s*\)\s*\)"
         ),
         'getRatioGroupCommand("rat_".$i,\'ratio.upload.set\',floatval($rat["upload"]*1024*1024*1024))',
     ),
 )
+
+
+def _compact(text: str) -> str:
+    return re.sub(r"\s+", "", text)
 
 
 def _already_fixed(settings: str) -> bool:
@@ -69,12 +74,17 @@ def _already_fixed(settings: str) -> bool:
     if not match:
         return False
     body = match.group(0)
-    return (
-        'array_unshift($args, "")' in body
-        and 'rXMLRPCCommand( "group.".$ratio.".".$cmd, $args )' in body
-        and "$prefix" not in body
-        and 'group2."' not in body
-    )
+    compact = _compact(body)
+    has_unshift = 'array_unshift($args,"")' in compact or "array_unshift($args,'')" in compact
+    has_group = 'group.".$ratio' in compact or "group.\".$ratio" in compact
+    if not (has_unshift and has_group):
+        return False
+    if "$prefix" in body:
+        return False
+    # Current Novik keeps group2.* for rTorrent 0.9.8 and gates it with 0x0f00.
+    if "group2" in compact:
+        return "0x0f00" in compact or "0x0F00" in compact
+    return True
 
 
 def patch_settings(path: Path) -> Optional[bool]:

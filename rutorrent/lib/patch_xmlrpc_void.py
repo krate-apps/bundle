@@ -65,6 +65,55 @@ NEW = """\
 \t\t\t\t}
 """
 
+CURRENT = """\
+                if ($ret) {
+                    // A fault is a struct with a faultCode member, as the whole
+                    // answer or as one call of a system.multicall. A value, a
+                    // file name say, can hold the word but not the markup:
+                    // rtorrent escapes "<" in every string it sends.
+                    if (strstr($answer, "<name>faultCode</name>") !== false) {
+                        $this->fault = true;
+                        $this->faultString = self::parseFaultString($answer);
+                        global $rpcLogFaults;
+                        if ($rpcLogFaults && $this->important) {
+                            FileUtil::toLog($this->content);
+                            FileUtil::toLog($answer);
+                        }
+                        break;
+                    }
+                } else {
+                    break;
+                }
+"""
+
+CURRENT_NEW = """\
+                if ($ret) {
+                    // A fault is a struct with a faultCode member, as the whole
+                    // answer or as one call of a system.multicall. A value, a
+                    // file name say, can hold the word but not the markup:
+                    // rtorrent escapes "<" in every string it sends.
+                    if (strstr($answer, "<name>faultCode</name>") !== false) {
+                        $this->fault = true;
+                        $this->faultString = self::parseFaultString($answer);
+                        global $rpcLogFaults;
+                        if ($rpcLogFaults && $this->important) {
+                            FileUtil::toLog($this->content);
+                            FileUtil::toLog($answer);
+                        }
+                        break;
+                    }
+                } else if (strstr($answer, "<name>faultCode</name>") !== false) {
+                    $this->fault = true;
+                    $this->faultString = self::parseFaultString($answer);
+                    break;
+                } else {
+                    // KRATE: void methodResponse (no <value>) is success — load.raw*
+                    // with tinyxml2 returns empty <params></params>; treating that as
+                    // failure shows "could not be added" while the torrent is listed.
+                    $ret = true;
+                }
+"""
+
 
 def patch(app_root: Path) -> int:
     path = app_root / "php" / "xmlrpc.php"
@@ -75,15 +124,19 @@ def patch(app_root: Path) -> int:
     if MARKER in text:
         print("rutorrent: xmlrpc void success already patched")
         return 0
-    if OLD not in text:
-        print(
-            f"rutorrent: xmlrpc void patch: expected run() block not found in {path}",
-            file=sys.stderr,
-        )
-        return 1
-    path.write_text(text.replace(OLD, NEW, 1), encoding="utf-8")
-    print("rutorrent: patched php/xmlrpc.php void methodResponse as success")
-    return 0
+    if OLD in text:
+        path.write_text(text.replace(OLD, NEW, 1), encoding="utf-8")
+        print("rutorrent: patched php/xmlrpc.php void methodResponse as success")
+        return 0
+    if CURRENT in text:
+        path.write_text(text.replace(CURRENT, CURRENT_NEW, 1), encoding="utf-8")
+        print("rutorrent: patched php/xmlrpc.php void methodResponse as success")
+        return 0
+    print(
+        f"rutorrent: xmlrpc void patch: expected run() block not found in {path}",
+        file=sys.stderr,
+    )
+    return 1
 
 
 def main() -> int:

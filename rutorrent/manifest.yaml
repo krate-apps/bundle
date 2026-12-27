@@ -24,6 +24,9 @@ proxy:
   mode: php_subpath
   portal_auth: true
   document_root: /srv/rutorrent/app
+  webui_toggle: true
+  php_pool: rutorrent
+  php_pool_scope: shared
 systemd: {}
 files:
   config:

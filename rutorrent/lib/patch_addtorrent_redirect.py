@@ -9,6 +9,8 @@ when rTorrent already loaded the torrent.
 
 Always redirect to ./addtorrent.php?... so the iframe stays under the
 app subpath and receives the Success noty script. Idempotent.
+Current master already uses a relative Location unless a public base is
+configured; that shape is treated as compatible.
 """
 from __future__ import annotations
 
@@ -31,13 +33,23 @@ NEW = (
 )
 
 
+def _already_compatible(text: str) -> bool:
+    if MARKER in text:
+        return True
+    return (
+        "./addtorrent.php?" in text
+        and "configuredPublicBaseURL" in text
+        and "publicBaseURL('/php/addtorrent.php')" not in text
+    )
+
+
 def patch(app_root: Path) -> int:
     path = app_root / "php" / "addtorrent.php"
     if not path.is_file():
         print(f"rutorrent: addtorrent redirect patch: missing {path}", file=sys.stderr)
         return 1
     text = path.read_text(encoding="utf-8")
-    if MARKER in text:
+    if _already_compatible(text):
         print("rutorrent: addtorrent relative Location already patched")
         return 0
     if OLD not in text:

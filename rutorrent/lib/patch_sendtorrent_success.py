@@ -93,6 +93,66 @@ MKDIR_RE = re.compile(
     r")"
 )
 
+SEND_TORRENT_CURRENT_RE = re.compile(
+    r"(?P<indent>[ \t]+)\$req->addCommand\(\s*\$cmd\s*\);\n"
+    r"(?P=indent)if \(\$req->run\(\) && !\$req->fault\) \{\n"
+    r"(?P=indent)[ \t]+\$hash = \$torrent->hash_info\(\);\n"
+    r"(?P=indent)[ \t]+break;\n"
+    r"(?P=indent)\}"
+)
+
+SEND_MAGNET_CURRENT_RE = re.compile(
+    r"(?P<indent>[ \t]+)\$req->addCommand\(\s*\$cmd\s*\);\n"
+    r"(?P=indent)if \(\$req->success\(\)\) \{\n"
+    r"(?P=indent)[ \t]+return\(\$hash\);\n"
+    r"(?P=indent)\}"
+)
+
+MKDIR_CURRENT_RE = re.compile(
+    r"(?P<indent>[ \t]+)\$mkdir = new rXMLRPCRequest\(new rXMLRPCCommand\('execute', \['mkdir','-p',\$directory\]\)\);\n"
+    r"(?P=indent)return\(\$mkdir->success\(\) \? true : self::directoryFailed\(\)\);"
+)
+
+
+def _send_torrent_current(match: re.Match[str]) -> str:
+    indent = match.group("indent")
+    inner = indent + "    "
+    return (
+        f"{indent}$req->addCommand($cmd);\n"
+        f"{indent}// {MARKER} (void tinyxml2 / timeout-after-load)\n"
+        f"{indent}$req->run();\n"
+        f"{indent}$__h = $torrent->hash_info();\n"
+        f"{indent}$__loaded = self::loadedHashes();\n"
+        f"{indent}if ($__h && (!$req->fault || isset($__loaded[strtoupper($__h)]))) {{\n"
+        f"{inner}$hash = $__h;\n"
+        f"{inner}break;\n"
+        f"{indent}}}"
+    )
+
+
+def _send_magnet_current(match: re.Match[str]) -> str:
+    indent = match.group("indent")
+    inner = indent + "    "
+    return (
+        f"{indent}$req->addCommand($cmd);\n"
+        f"{indent}// {MARKER} (void tinyxml2 / timeout-after-load)\n"
+        f"{indent}$req->run();\n"
+        f"{indent}$__loaded = self::loadedHashes();\n"
+        f"{indent}if (!$req->fault || isset($__loaded[strtoupper($hash)])) {{\n"
+        f"{inner}return($hash);\n"
+        f"{indent}}}"
+    )
+
+
+def _mkdir_current(match: re.Match[str]) -> str:
+    indent = match.group("indent")
+    return (
+        f"{indent}$mkdir = new rXMLRPCRequest(new rXMLRPCCommand('execute', ['mkdir','-p',$directory]));\n"
+        f"{indent}// {MARKER} (void tinyxml2 / timeout-after-load)\n"
+        f"{indent}$mkdir->run();\n"
+        f"{indent}return(!$mkdir->fault ? true : self::directoryFailed());"
+    )
+
 
 def patch(app_root: Path) -> int:
     path = app_root / "php" / "rtorrent.php"
@@ -100,7 +160,7 @@ def patch(app_root: Path) -> int:
         print(f"rutorrent: sendTorrent patch: missing {path}", file=sys.stderr)
         return 1
     text = path.read_text(encoding="utf-8")
-    if MARKER in text and SEND_TORRENT_NEW in text and SEND_MAGNET_NEW in text:
+    if MARKER in text and text.count(MARKER) >= 3:
         print("rutorrent: sendTorrent listed-hash success already patched")
         return 0
 
@@ -108,6 +168,12 @@ def patch(app_root: Path) -> int:
     text, n1 = SEND_TORRENT_RE.subn(SEND_TORRENT_NEW, text, count=1)
     text, n2 = SEND_MAGNET_RE.subn(SEND_MAGNET_NEW, text, count=1)
     text, n3 = MKDIR_RE.subn(MKDIR_NEW, text, count=1)
+    if n1 != 1:
+        text, n1 = SEND_TORRENT_CURRENT_RE.subn(_send_torrent_current, text, count=1)
+    if n2 != 1:
+        text, n2 = SEND_MAGNET_CURRENT_RE.subn(_send_magnet_current, text, count=1)
+    if n3 != 1:
+        text, n3 = MKDIR_CURRENT_RE.subn(_mkdir_current, text, count=1)
 
     if n1 != 1 or n2 != 1 or n3 != 1:
         print(

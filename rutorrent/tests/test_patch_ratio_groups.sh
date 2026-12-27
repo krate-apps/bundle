@@ -118,8 +118,54 @@ test_patch_missing_settings_failure() {
 	_ok "patch missing settings failure"
 }
 
+_make_current_tree() {
+	local root="${1:?}"
+	mkdir -p "${root}/php" "${root}/plugins/ratio"
+	cat >"${root}/php/settings.php" <<'PHP'
+class rTorrentSettings
+{
+    public function getRatioGroupCommand($ratio, $cmd, $args)
+    {
+        if (($this->iVersion >= 0x904) && ($this->iVersion < 0x0f00)
+            && preg_match('/^ratio\.(min|max|upload)(\.set)?$/', $cmd)) {
+            return(new rXMLRPCCommand("group2." . $ratio . "." . $cmd, $args));
+        }
+        if (($this->iVersion >= 0x1000) && (substr($cmd, -4) === ".set")) {
+            if (!is_array($args)) {
+                $args = [$args];
+            }
+            array_unshift($args, "");
+        }
+        return(new rXMLRPCCommand("group." . $ratio . "." . $cmd, $args));
+    }
+}
+PHP
+	cat >"${root}/plugins/ratio/ratio.php" <<'PHP'
+$req->addCommand(rTorrentSettings::get()->getRatioGroupCommand("rat_" . $i, 'ratio.min.set', $rat["min"]));
+$req->addCommand(rTorrentSettings::get()->getRatioGroupCommand("rat_" . $i, 'ratio.max.set', $rat["max"]));
+$req->addCommand(rTorrentSettings::get()->getRatioGroupCommand("rat_" . $i, 'ratio.upload.set', floatval($rat["upload"] * 1024 * 1024 * 1024)));
+PHP
+}
+
+test_patch_current_master_already_compatible() {
+	local root="${TMP}/current"
+	_make_current_tree "${root}"
+	cp "${root}/php/settings.php" "${TMP}/settings.current"
+	python3 "${PATCHER}" "${root}" >/dev/null
+	diff -q "${TMP}/settings.current" "${root}/php/settings.php" >/dev/null || {
+		_fail "current master helper should stay unchanged"
+		return
+	}
+	grep -q 'group2\.' "${root}/php/settings.php" || {
+		_fail "current master helper should keep group2 for rTorrent 0.9.8"
+		return
+	}
+	_ok "patch current master already compatible"
+}
+
 test_patch_legacy_group2_success
 test_patch_idempotent
+test_patch_current_master_already_compatible
 test_patch_missing_settings_failure
 
 if [[ "${FAILS}" -ne 0 ]]; then
