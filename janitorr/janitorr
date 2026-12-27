@@ -7,102 +7,16 @@
 set -euo pipefail
 
 _add() {
-	_ensure_jdk
-	_build_jar
+	_provision
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
 
 _config() {
-	local default_port
+	local yml template dest i
 	mkdir -p "${data_dir}/logs" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	_seed_application_yml
-	[[ -f "${env_file}" ]] || : >"${env_file}"
-	# Spring Boot loads additional config from data_dir (application.yml lives there).
-	zenfw::fs::env::set "${env_file}" "SPRING_CONFIG_ADDITIONAL_LOCATION" "optional:file:${data_dir}/"
-	# Optional: SERVER_PORT only matters on older builds that still embed Tomcat/actuator.
-	default_port="${service_default_port:-}"
-	default_port="${default_port//[^0-9]/}"
-	if [[ -n "${default_port}" ]]; then
-		zenfw::fs::env::set "${env_file}" "SERVER_PORT" "${default_port}"
-	fi
-	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	# No web UI / no Caddy (v2+ removed the HTTP listener entirely).
-	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
-	_wait_running
-}
-
-_update() {
-	zenfw::service::manage stop "${service_unit}"
-	_ensure_jdk
-	_build_jar
-	_config
-	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
-}
-
-_ensure_jdk() {
-	# Upstream toolchain is Java 25. Do not fall back to 21: Gradle would then
-	# auto-download Adoptium 25 and the installer looks hung.
-	if ! zenfw::dependency::apt::install_inline "openjdk-25-jdk-headless" 2>/dev/null; then
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.janitorr.neither_openjdk_25_jdk_headless_nor_openjdk_21_jdk_eb70ad23" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
-	fi
-	zenfw::verify::command java || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.java_binary_missing_after_apt_install" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		return 1
-	}
-}
-
-_build_jar() {
-	local srcdir jar temp_directory java_home gradle_home
-	temp_directory="$(app::cfg install.layout.temp_dir)"
-	[[ -n "${temp_directory}" ]] || temp_directory="/home/${username}/.tmp/${app_name}"
-	srcdir="${temp_directory}/src"
-	rm -rf "${srcdir}"
-	mkdir -p "${srcdir}" "${install_dir}"
-	app::release::get "${srcdir}" "${app_repo}" source
-	if [[ -f "${srcdir}/src/main/resources/application-template.yml" ]]; then
-		mkdir -p "${data_dir}"
-		zenfw::fs::copy "${srcdir}/src/main/resources/application-template.yml" \
-			"${data_dir}/application.yml.example"
-	fi
-	# Debian OpenJDK is not Adoptium; drop the vendor pin so Gradle uses JAVA_HOME
-	# instead of downloading Temurin 25 with no installer output.
-	if [[ -f "${srcdir}/build.gradle.kts" ]]; then
-		sed -i '/vendor.set(JvmVendorSpec.ADOPTIUM)/d' "${srcdir}/build.gradle.kts" || true
-	fi
-	# read_exec on the tree is 644 for files; restore +x after, and invoke via bash
-	# in case /tmp is noexec.
-	zenfw::permission::read_exec::set "${srcdir}" "${username}" "${username}"
-	[[ -e "${srcdir}/gradlew" ]] && zenfw::permission::exec_exec::set "${srcdir}/gradlew" "${username}" "${username}"
-	java_home="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
-	gradle_home="${temp_directory}/gradle"
-	mkdir -p "${gradle_home}"
-	zenfw::permission::read_exec::set "${gradle_home}" "${username}" "${username}"
-	printf '%s\n' "Building ${app_name} (Gradle bootJar; first run downloads the wrapper)..."
-	zenfw::workspace::user::run "${username}" "${srcdir}" \
-		"JAVA_HOME=$(printf '%q' "${java_home}") GRADLE_USER_HOME=$(printf '%q' "${gradle_home}") bash ./gradlew --no-daemon --console=plain --no-watch-fs -Dorg.gradle.java.installations.auto-download=false -x test -x processAot -x processTestAot -x bootBuildImage bootJar" || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.janitorr.gradlew_bootjar_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		rm -rf "${srcdir}"
-		return 1
-	}
-	jar="$(find "${srcdir}/build/libs" -type f -name '*.jar' ! -name '*-plain.jar' -print -quit 2>/dev/null || true)"
-	[[ -n "${jar}" && -f "${jar}" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.janitorr.bootjar_output_missing_under_build_libs" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
-		rm -rf "${srcdir}"
-		return 1
-	}
-	zenfw::fs::move "${jar}" "${install_dir}/janitorr.jar"
-	zenfw::permission::read_exec::set "${install_dir}/janitorr.jar" "${username}" "${username}"
-	app::version::set "$(basename "${jar}" .jar | sed "s/^janitorr-//;s/-SNAPSHOT$//")"
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	rm -rf "${srcdir}"
-}
-
-_seed_application_yml() {
-	local yml="${data_dir}/application.yml" template
+	yml="${data_dir}/application.yml"
 	mkdir -p "${data_dir}/logs"
 	if [[ ! -f "${yml}" ]]; then
 		template="${data_dir}/application.yml.example"
@@ -130,69 +44,29 @@ EOF
 		else
 			zenfw::fs::copy "${template}" "${yml}"
 		fi
-		_disable_placeholder_clients "${yml}"
+		# First-install template enables Seerr/Sonarr/Radarr/Jellyfin with placeholder URLs.
+		# Leave those clients off until the instance owner fills real endpoints.
+		python3 "${app_dir}/lib/disable_clients.py" "${yml}"
 	fi
-	_rewrite_log_path "${yml}"
-	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	[[ -f "${data_dir}/application.yml.example" ]] && \
-		zenfw::permission::read_exec::set "${data_dir}/application.yml.example" "${username}" "${username}"
-}
-
-# First-install template enables Seerr/Sonarr/Radarr/Jellyfin with placeholder URLs.
-# Leave those clients off until the instance owner fills real endpoints.
-_disable_placeholder_clients() {
-	local yml="${1:?}"
-	python3 - "${yml}" <<'PY'
-from pathlib import Path
-import sys
-
-path = Path(sys.argv[1])
-clients = {
-    "sonarr",
-    "radarr",
-    "bazarr",
-    "jellyfin",
-    "emby",
-    "jellyseerr",
-    "seerr",
-    "jellystat",
-    "streamystats",
-    "janitorr-stats",
-}
-out = []
-section = ""
-for line in path.read_text(encoding="utf-8").splitlines(True):
-    stripped = line.lstrip(" ")
-    indent = len(line) - len(stripped)
-    body = stripped.rstrip("\n")
-    if indent == 0 and body and not body.startswith("#"):
-        section = ""
-    elif indent == 2 and body.endswith(":"):
-        name = body[:-1].strip()
-        section = name if name in clients else ""
-    if section and indent >= 4 and body.lstrip().startswith("enabled:"):
-        prefix = line[: len(line) - len(stripped)]
-        comment = ""
-        if "#" in body:
-            comment = "  #" + body.split("#", 1)[1]
-        nl = "\n" if line.endswith("\n") else ""
-        line = f"{prefix}enabled: false{comment}{nl}"
-    out.append(line)
-path.write_text("".join(out), encoding="utf-8")
-PY
-}
-
-_rewrite_log_path() {
-	local yml="${1:?}" dest="${data_dir}/logs/janitorr.log"
-	[[ -f "${yml}" ]] || return 0
-	if grep -qE 'name:[[:space:]]*"?/logs/janitorr\.log"?' "${yml}" 2>/dev/null; then
+	dest="${data_dir}/logs/janitorr.log"
+	if [[ -f "${yml}" ]] && grep -qE 'name:[[:space:]]*"?/logs/janitorr\.log"?' "${yml}" 2>/dev/null; then
 		sed -i -E "s|name:[[:space:]]*\"?/logs/janitorr\\.log\"?|name: \"${dest}\"|" "${yml}"
 		rm -f "${yml}.bak"
 	fi
-}
-
-_wait_running() {
-	local i
+	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
+	[[ -f "${data_dir}/application.yml.example" ]] && \
+		zenfw::permission::read_exec::set "${data_dir}/application.yml.example" "${username}" "${username}"
+	[[ -f "${env_file}" ]] || : >"${env_file}"
+	# Spring Boot loads additional config from data_dir (application.yml lives there).
+	zenfw::fs::env::set "${env_file}" "SPRING_CONFIG_ADDITIONAL_LOCATION" "optional:file:${data_dir}/"
+	# Optional: SERVER_PORT only matters on older builds that still embed Tomcat/actuator.
+	if [[ -n "${default_port}" ]]; then
+		zenfw::fs::env::set "${env_file}" "SERVER_PORT" "${default_port}"
+	fi
+	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
+	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	# No web UI / no Caddy (v2+ removed the HTTP listener entirely).
+	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
 	for i in 1 2 3 4 5 6 7 8; do
 		if systemctl is-active --quiet "${service_unit}"; then
 			sleep 2
@@ -200,6 +74,69 @@ _wait_running() {
 		fi
 		sleep 1
 	done
-	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.janitorr.service_did_not_stay_running" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+	printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.janitorr.service_did_not_stay_running" "${app_name}")" >&2
 	return 1
+}
+
+_update() {
+	zenfw::service::manage stop "${service_unit}"
+	_provision
+	_config
+	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
+}
+
+_provision() {
+	local srcdir jar temp_directory java_home gradle_home
+	# Upstream toolchain is Java 25. Do not fall back to 21: Gradle would then
+	# auto-download Adoptium 25 and the installer looks hung.
+	if ! zenfw::dependency::apt::install_inline "openjdk-25-jdk-headless" 2>/dev/null; then
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.janitorr.neither_openjdk_25_jdk_headless_nor_openjdk_21_jdk_eb70ad23" "${app_name}")" >&2
+		return 1
+	fi
+	zenfw::verify::command java || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.java_binary_missing_after_apt_install" "${app_name}")" >&2
+		return 1
+	}
+	temp_directory="$(app::cfg install.layout.temp_dir)"
+	[[ -n "${temp_directory}" ]] || temp_directory="/home/${username}/.tmp/${app_name}"
+	srcdir="${temp_directory}/src"
+	rm -rf "${srcdir}"
+	mkdir -p "${srcdir}" "${install_dir}"
+	app::release::get "${srcdir}" "${app_repo}" source
+	if [[ -f "${srcdir}/src/main/resources/application-template.yml" ]]; then
+		mkdir -p "${data_dir}"
+		zenfw::fs::copy "${srcdir}/src/main/resources/application-template.yml" \
+			"${data_dir}/application.yml.example"
+	fi
+	# Debian OpenJDK is not Adoptium; drop the vendor pin so Gradle uses JAVA_HOME
+	# instead of downloading Temurin 25 with no installer output.
+	if [[ -f "${srcdir}/build.gradle.kts" ]]; then
+		sed -i '/vendor.set(JvmVendorSpec.ADOPTIUM)/d' "${srcdir}/build.gradle.kts" || true
+	fi
+	# read_exec on the tree is 644 for files; restore +x after, and invoke via bash
+	# in case /tmp is noexec.
+	zenfw::permission::read_exec::set "${srcdir}" "${username}" "${username}"
+	[[ -e "${srcdir}/gradlew" ]] && zenfw::permission::exec_exec::set "${srcdir}/gradlew" "${username}" "${username}"
+	java_home="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
+	gradle_home="${temp_directory}/gradle"
+	mkdir -p "${gradle_home}"
+	zenfw::permission::read_exec::set "${gradle_home}" "${username}" "${username}"
+	printf '%s\n' "Building ${app_name} (Gradle bootJar; first run downloads the wrapper)..."
+	zenfw::workspace::user::run "${username}" "${srcdir}" \
+		"JAVA_HOME=$(printf '%q' "${java_home}") GRADLE_USER_HOME=$(printf '%q' "${gradle_home}") bash ./gradlew --no-daemon --console=plain --no-watch-fs -Dorg.gradle.java.installations.auto-download=false -x test -x processAot -x processTestAot -x bootBuildImage bootJar" || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.janitorr.gradlew_bootjar_failed" "${app_name}")" >&2
+		rm -rf "${srcdir}"
+		return 1
+	}
+	jar="$(find "${srcdir}/build/libs" -type f -name '*.jar' ! -name '*-plain.jar' -print -quit 2>/dev/null || true)"
+	[[ -n "${jar}" && -f "${jar}" ]] || {
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.janitorr.bootjar_output_missing_under_build_libs" "${app_name}")" >&2
+		rm -rf "${srcdir}"
+		return 1
+	}
+	zenfw::fs::move "${jar}" "${install_dir}/janitorr.jar"
+	zenfw::permission::read_exec::set "${install_dir}/janitorr.jar" "${username}" "${username}"
+	app::version::set "$(basename "${jar}" .jar | sed "s/^janitorr-//;s/-SNAPSHOT$//")"
+	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
+	rm -rf "${srcdir}"
 }
