@@ -10,7 +10,10 @@ readonly _EVP=SONARR
 readonly _API_CONFIG_HOST="api/v3/config/host"
 
 _add() {
-	app::release::get "${install_dir}"
+	local out
+	# Upstream publishes GitHub prereleases only; both channels use that feed.
+	out="$(zenfw::git::release::channel_get "${install_dir}" "${app_repo}" true "linux-x64.tar.gz" "" "${app_name}" "prerelease")" || return 1
+	app::write_version "$(zenfw::git::release::detect_version "${out}" "${install_dir}" "${app_repo}" true || true)" || true
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	zenfw::service::generate "${app_name}" false false
 	_config
@@ -18,12 +21,10 @@ _add() {
 }
 
 _config() {
-	local apikey default_port ssl_port update_branch allowed_hosts
+	local apikey update_branch allowed_hosts
 	mkdir -p "${data_dir}"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
 	apikey="${service_apikey}"
-	default_port="${service_default_port}"
-	ssl_port="${service_ssl_port}"
 	update_branch="$(app::update_branch)"
 	allowed_hosts="$(app::servarr::allowed_hosts)"
 	zenfw::fs::env::set "${env_file}" "${_EVP}__APP__INSTANCENAME" "${instance_name}"
@@ -42,33 +43,14 @@ _config() {
 _update() {
 	zenfw::service::manage stop "${service_unit}"
 	rm -rf "${install_dir:?}"/* "${install_dir:?}"/.[!.]* 2> /dev/null || true
-	app::release::get "${install_dir}"
+	local out
+	out="$(zenfw::git::release::channel_get "${install_dir}" "${app_repo}" true "linux-x64.tar.gz" "" "${app_name}" "prerelease")" || return 1
+	app::write_version "$(zenfw::git::release::detect_version "${out}" "${install_dir}" "${app_repo}" true || true)" || true
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	zenfw::service::manage restart "${service_unit}"
 	zenfw::software::backup::create "${app_name}" "manual" "${install_dir}" "${username}"
 }
 
 _secure() {
-	local url api_url cfg json_payload api_key listen_port update_branch allowed_hosts
-	api_key="$(zenfw::fs::env::get "${env_file}" "${_EVP}__AUTH__APIKEY")"
-	listen_port="$(zenfw::fs::env::get "${env_file}" "${_EVP}__SERVER__PORT")"
-	update_branch="$(zenfw::fs::env::get "${env_file}" "${_EVP}__UPDATE__BRANCH")"
-	allowed_hosts="$(app::servarr::allowed_hosts)"
-	url="http://localhost:${listen_port}/${username}/${app_name}/"
-	zenfw::request::wait::ping "${url}" 60 1000 true
-	api_url="${url}${_API_CONFIG_HOST}"
-	cfg="$(API_SERVICE_APIKEY="${api_key}" zenfw::request::app::get "${api_url}" true "X-API-KEY")"
-	json_payload="$(zenfw::json::merge "${cfg}" \
-		username "${username}" \
-		password "${user_password}" \
-		passwordConfirmation "${user_password}" \
-		authenticationMethod "forms" \
-		authenticationRequired "disabledForLocalAddresses" \
-		allowedHosts "${allowed_hosts}" \
-		AllowedHosts "${allowed_hosts}" \
-		branch "${update_branch}" \
-		apiKey "${api_key}" \
-		urlBase "${url_base}" \
-		instanceName "${instance_name}")"
-	API_SERVICE_APIKEY="${api_key}" zenfw::request::app::save "${api_url}" "PUT" "${json_payload}"
+	app::servarr::secure
 }
