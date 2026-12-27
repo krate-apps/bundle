@@ -8,9 +8,7 @@ set -euo pipefail
 
 _add() {
 	zenfw::workspace::uv::install
-	rm -rf "${install_dir:?}" 2>/dev/null || true
-	mkdir -p "${install_dir}"
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" true
+	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" true replace
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
 	_write_version
@@ -20,11 +18,9 @@ _add() {
 }
 
 _write_config() {
-	local default_port config_file http_root timezone
+	local config_file http_root timezone
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	timezone="$(readlink -f /etc/localtime 2>/dev/null || true)"
 	if [[ "${timezone}" == /usr/share/zoneinfo/* ]]; then
 		timezone="${timezone#/usr/share/zoneinfo/}"
@@ -68,10 +64,9 @@ EOF
 }
 
 _config() {
-	local default_port http_root url
+	local http_root url
 	_write_config
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
-	default_port="${service_default_port//[^0-9]/}"
 	http_root="${url_base}"
 	[[ "${http_root}" == */ ]] || http_root="${http_root}/"
 	[[ "${http_root}" == /* ]] || http_root="/${http_root}"
@@ -83,8 +78,7 @@ _config() {
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	rm -rf "${install_dir:?}"/* "${install_dir:?}"/.[!.]* 2>/dev/null || true
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" true
+	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" true contents
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision_runtime
 	_write_version
@@ -110,7 +104,7 @@ _provision_runtime() {
 _write_version() {
 	local ver=""
 	if [[ -d "${install_dir}/.git" ]]; then
-		ver="$(git -C "${install_dir}" -c "safe.directory=${install_dir}" describe --tags --abbrev=0 2>/dev/null || true)"
+		ver="$(zenfw::git::describe "${install_dir}" 2>/dev/null || true)"
 	fi
 	if [[ -z "${ver}" ]]; then
 		ver="$(zenfw::git::release::detect_version "" "" "${app_repo:-}" "false" || true)"
