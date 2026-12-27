@@ -11,37 +11,24 @@ _add() {
 	rm -rf "${install_dir:?}" 2>/dev/null || true
 	mkdir -p "${install_dir}"
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	_provision_runtime
+	_provision
 	zenfw::service::generate "${app_name}" true false
 	_config
 }
 
 _config() {
-	local default_port config_file base _i
+	local config_file base _i
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	config_file="${data_dir}/config.yml"
 	base="${url_base%/}"
 	[[ "${base}" == "/" ]] && base=""
 	if [[ ! -f "${config_file}" ]]; then
-		cat >"${config_file}" <<EOF
-# FlexGet — add tasks, then restart flexget@${username}.
-# Docs: https://flexget.com/
-web_server:
-  bind: 127.0.0.1
-  port: ${default_port}
-  web_ui: true
-  base_url: "${base}"
-
-schedules:
-  - tasks: '*'
-    interval:
-      hours: 1
-
-tasks: {}
-EOF
+		printf '%s\n' '# FlexGet — add tasks, then restart flexget@'"${username}"'.' \
+			'# Docs: https://flexget.com/' 'web_server:' '  bind: 127.0.0.1' \
+			"  port: ${default_port}" '  web_ui: true' "  base_url: \"${base}\"" \
+			'' 'schedules:' "  - tasks: '*'" '    interval:' '      hours: 1' '' 'tasks: {}' \
+			>"${config_file}"
 	else
 		zenfw::yaml::update_key "${config_file}" "web_server.bind" "127.0.0.1" 2>/dev/null || true
 		zenfw::yaml::update_key "${config_file}" "web_server.port" "${default_port}" 2>/dev/null || true
@@ -65,7 +52,7 @@ EOF
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_provision_runtime
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
@@ -73,82 +60,28 @@ _update() {
 # FlexGet rejects zxcvbn scores below 3 and only writes the password while the
 # daemon is stopped. Keep the secret in a private file, not in CLI arguments.
 _secure() {
-	local cfg pass_file out_file py_file default_port chosen _i login_code
+	local cfg pass_file out_file chosen _i login_code py_file="${app_dir}/lib/set_password.py"
 	cfg="${data_dir}/config.yml"
 	[[ -x "${install_dir}/.venv/bin/python" && -n "${user_password:-}" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.web_password_did_not_become_set" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.web_password_did_not_become_set" "${app_name}")" >&2
 		return 1
 	}
 	zenfw::service::manage stop "${service_unit}" 2>/dev/null || true
 	pass_file="$(mktemp "${TMPDIR:-/tmp}/fg-pass.XXXXXX")"
 	out_file="$(mktemp "${TMPDIR:-/tmp}/fg-pass-out.XXXXXX")"
-	py_file="$(mktemp "${TMPDIR:-/tmp}/fg-passwd.XXXXXX")"
 	printf '%s\n' "${user_password}" >"${pass_file}"
 	zenfw::permission::private::set "${pass_file}" "${username}" "${username}"
 	zenfw::permission::private::set "${out_file}" "${username}" "${username}"
-	cat >"${py_file}" <<'PY'
-import os, secrets, string
-from pathlib import Path
-
-import zxcvbn
-from flexget import log
-from flexget.manager import Manager
-from flexget.utils.database import with_session
-from flexget.webserver import User, change_password
-from werkzeug.security import check_password_hash
-
-cfg = os.environ["FG_CFG"]
-username = os.environ["FG_USER"]
-password = Path(os.environ["FG_PASSFILE"]).read_text(encoding="utf-8").rstrip("\n")
-out_path = Path(os.environ["FG_OUTFILE"])
-
-def score(value):
-    return int(zxcvbn.zxcvbn(value, user_inputs=[username, "flexget"]).get("score", 0))
-
-if score(password) < 3:
-    alphabet = string.ascii_letters + string.digits
-    password = ""
-    for _ in range(48):
-        candidate = "".join(secrets.choice(alphabet) for _ in range(20))
-        if any(c.isupper() for c in candidate) and any(c.isdigit() for c in candidate) and score(candidate) >= 3:
-            password = candidate
-            break
-    if not password:
-        raise SystemExit("flexget: could not generate a strong web password")
-
-log.initialize()
-manager = Manager(["-c", cfg, "web", "showtoken"])
-with manager.acquire_lock():
-    manager.initialize()
-    # Keep the instance login, and also the default FlexGet user. Startup
-    # recreates `flexget` and warns when that row has no password.
-    change_password(username=username, password=password)
-    if username != "flexget":
-        change_password(username="flexget", password=password)
-
-    @with_session
-    def finalize(session=None):
-        for name in {username, "flexget"}:
-            user = session.query(User).filter(User.name == name).first()
-            if user is None or not user.password or not check_password_hash(user.password, password):
-                raise SystemExit("flexget: web password hash missing")
-
-    finalize()
-out_path.write_text(password + "\n", encoding="utf-8")
-os.chmod(out_path, 0o600)
-PY
-	zenfw::permission::read_exec::set "${py_file}" "${username}" "${username}"
-	if ! FG_CFG="${cfg}" FG_USER="${username}" FG_PASSFILE="${pass_file}" FG_OUTFILE="${out_file}" \
-		zenfw::workspace::user::run "${username}" "${data_dir}" \
+	if ! zenfw::workspace::user::run "${username}" "${data_dir}" \
 		"FG_CFG=$(printf '%q' "${cfg}") FG_USER=$(printf '%q' "${username}") FG_PASSFILE=$(printf '%q' "${pass_file}") FG_OUTFILE=$(printf '%q' "${out_file}") $(printf '%q' "${install_dir}/.venv/bin/python") $(printf '%q' "${py_file}")"; then
-		rm -f -- "${pass_file}" "${out_file}" "${py_file}"
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.web_password_did_not_become_set" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		rm -f -- "${pass_file}" "${out_file}"
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.web_password_did_not_become_set" "${app_name}")" >&2
 		return 1
 	fi
 	chosen="$(head -n 1 "${out_file}" 2>/dev/null || true)"
-	rm -f -- "${pass_file}" "${out_file}" "${py_file}"
+	rm -f -- "${pass_file}" "${out_file}"
 	if [[ -z "${chosen}" ]]; then
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.web_password_did_not_become_set" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.web_password_did_not_become_set" "${app_name}")" >&2
 		return 1
 	fi
 	user_password="${chosen}"
@@ -156,14 +89,13 @@ PY
 		|| zenfw::vault::update "${username}.${app_name}" "${user_password}" application 2>/dev/null \
 		|| true
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
-	default_port="${service_default_port//[^0-9]/}"
 	for _i in $(seq 1 40); do
 		if curl -fsS --max-time 3 "http://127.0.0.1:${default_port}${url_base%/}/" >/dev/null 2>&1; then
 			break
 		fi
 		sleep 1
 		if [[ "${_i}" -eq 40 ]]; then
-			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.web_ui_did_not_become_ready" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+			printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.web_ui_did_not_become_ready" "${app_name}")" >&2
 			return 1
 		fi
 	done
@@ -176,17 +108,17 @@ except urllib.error.HTTPError as exc:
 except Exception:
     print(0)')"
 	if [[ "${login_code}" != "200" ]]; then
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.web_password_did_not_become_set" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.web_password_did_not_become_set" "${app_name}")" >&2
 		return 1
 	fi
 }
 
-_provision_runtime() {
+_provision() {
 	printf '3.12\n' >"${install_dir}/.python-version"
 	zenfw::workspace::venv::create "${install_dir}" "${username}" false
 	zenfw::workspace::user::run "${username}" "${install_dir}" \
 		"UV_PYTHON=3.12 uv pip install --upgrade flexget" || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.uv_pip_install_flexget_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.flexget.uv_pip_install_flexget_failed" "${app_name}")" >&2
 		return 1
 	}
 	test -x "${install_dir}/.venv/bin/flexget"
