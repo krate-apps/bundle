@@ -8,7 +8,6 @@ set -euo pipefail
 
 _add() {
 	zenfw::workspace::uv::install
-	_fetch "${install_dir}"
 	_provision
 	zenfw::service::generate "${app_name}" false false
 	_config
@@ -16,11 +15,9 @@ _add() {
 }
 
 _config() {
-	local default_port subpath
+	local subpath url
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	subpath="${url_base#/}"
 	subpath="${subpath%/}"
 	[[ -f "${env_file}" ]] || : >"${env_file}"
@@ -30,11 +27,6 @@ _config() {
 	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
-	_wait_ui "${default_port}"
-}
-
-_wait_ui() {
-	local default_port="${1:?}" url
 	url="http://127.0.0.1:${default_port}${url_base%/}/"
 	zenfw::request::wait::ping "${url}" 90 1000 false || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.suggestarr.web_ui_did_not_become_ready" "${app_name}")"
@@ -43,8 +35,8 @@ _wait_ui() {
 # POST /api/auth/setup on first boot (loopback only). Same idea as Requestrr/Radarr hardening.
 _secure() {
 	local listen_port url payload response
-	listen_port="$(printf '%s\n' "${service_default_port:-}" | tr -cd '0-9')"
-	[[ -n "${listen_port}" ]] || listen_port="$(zenfw::fs::env::get "${env_file}" "SUGGESTARR_PORT" | tr -cd '0-9')"
+	listen_port="${default_port}"
+	[[ -n "${listen_port}" ]] || listen_port="$(zenfw::software::port::digits "$(zenfw::fs::env::get "${env_file}" "SUGGESTARR_PORT" optional)" 2>/dev/null || true)"
 	[[ -n "${listen_port}" ]] || return 0
 	url="http://127.0.0.1:${listen_port}${url_base}"
 	zenfw::request::wait::ping "${url}" 60 1000 false
@@ -61,76 +53,61 @@ _secure() {
 	if [[ "${response}" == *'"Setup already completed"'* ]]; then
 		return 0
 	fi
-	printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.suggestarr.api_auth_setup_did_not_create_admin_configure_logi_fb33c132" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')"
+	printf '%s\n' "$(zenfw::intl::trans "lifecycle.hint.suggestarr.api_auth_setup_did_not_create_admin_configure_logi_fb33c132" "${app_name}")"
 	return 0
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_fetch "${install_dir}"
 	_provision
 	_config
 	_secure
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
-_tag_is_prerelease() {
-	local tag="${1,,}"
-	[[ "${tag}" =~ (alpha|beta|rc|dev|pre|nightly) ]]
-}
-
-_latest_github_tag() {
-	local want_pre="${1:?}" tag="" latest_stable="" latest_pre=""
-	while IFS= read -r tag; do
-		[[ "${tag}" =~ ^v?[0-9] ]] || continue
-		if _tag_is_prerelease "${tag}"; then
-			latest_pre="${tag}"
-		else
-			latest_stable="${tag}"
-		fi
-	done < <(git ls-remote --tags --refs "https://github.com/${app_repo}.git" 2>/dev/null |
-		awk '{print $2}' | sed 's#^refs/tags/##' | sort -V)
-	if [[ "${want_pre}" == "1" && -n "${latest_pre}" ]]; then
-		printf '%s\n' "${latest_pre}"
-	else
-		printf '%s\n' "${latest_stable}"
-	fi
-}
-
-_fetch() {
-	local dest="${1:?}" ref tag=""
+# /api/health has no version; uv venv has no pip for the pip probe.
+# /api/health returns 503 until TMDB is configured, so readiness uses the web UI.
+_provision() {
+	local dest="${install_dir}" ref tag="" want_pre="" latest_stable="" latest_pre="" ver="" item
 	rm -rf "${dest:?}" 2>/dev/null || true
 	mkdir -p "${dest}"
 	# Clone only: GitHub source tarball burns the unauthenticated API quota.
 	# Manifest channel token "release" is not a git branch; resolve it to a tag.
 	ref="$(app::update_branch)"
 	case "${ref}" in
-	release)
-		tag="$(_latest_github_tag 0)"
-		;;
-	prerelease)
-		tag="$(_latest_github_tag 1)"
-		;;
+	release) want_pre=0 ;;
+	prerelease) want_pre=1 ;;
 	esac
+	if [[ -n "${want_pre}" ]]; then
+		while IFS= read -r tag; do
+			[[ "${tag}" =~ ^v?[0-9] ]] || continue
+			if [[ "${tag,,}" =~ (alpha|beta|rc|dev|pre|nightly) ]]; then
+				latest_pre="${tag}"
+			else
+				latest_stable="${tag}"
+			fi
+		done < <(git ls-remote --tags --refs "https://github.com/${app_repo}.git" 2>/dev/null |
+			awk '{print $2}' | sed 's#^refs/tags/##' | sort -V)
+		if [[ "${want_pre}" == "1" && -n "${latest_pre}" ]]; then
+			tag="${latest_pre}"
+		else
+			tag="${latest_stable}"
+		fi
+	fi
 	if [[ -n "${tag}" ]]; then
-		zenfw::git::clone "${app_repo}" "${dest}" "${tag}" || return 1
+		zenfw::git::clone "${app_repo}" "${dest}" "${tag}" false replace || return 1
 	elif [[ "${ref}" == "release" || "${ref}" == "prerelease" ]]; then
 		return 1
 	elif [[ -n "${ref}" ]]; then
-		zenfw::git::clone "${app_repo}" "${dest}" "${ref}" ||
-			zenfw::git::clone "${app_repo}" "${dest}" || return 1
+		zenfw::git::clone "${app_repo}" "${dest}" "${ref}" false replace ||
+			zenfw::git::clone "${app_repo}" "${dest}" "" false replace || return 1
 	else
-		zenfw::git::clone "${app_repo}" "${dest}" || return 1
+		zenfw::git::clone "${app_repo}" "${dest}" "" false replace || return 1
 	fi
-	_write_version "${dest}"
-}
-
-_write_version() {
-	local dest="${1:?}" ver=""
 	if [[ -d "${dest}/.git" ]]; then
 		# Shallow clones omit tags, so describe would otherwise stamp a commit hash.
 		zenfw::workspace::user::run "${username}" "${dest}" "git fetch --tags --force" >/dev/null 2>&1 || true
-		ver="$(git -C "${dest}" describe --tags --abbrev=0 2>/dev/null || true)"
+		ver="$(zenfw::git::describe "${dest}" 2>/dev/null || true)"
 		if [[ -z "${ver}" ]]; then
 			ver="$(git -C "${dest}" tag --list 'v*' --sort=-v:refname | head -n 1 || true)"
 		fi
@@ -138,16 +115,11 @@ _write_version() {
 	ver="${ver#v}"
 	[[ "${ver}" =~ ^[0-9]+([.][0-9]+)+ ]] || ver=""
 	app::write_version "${ver}" || true
-}
 
-# /api/health has no version; uv venv has no pip for the pip probe.
-# /api/health returns 503 until TMDB is configured, so readiness uses the web UI.
-_provision() {
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	zenfw::workspace::node::convert "${install_dir}/client" "${username}"
 	zenfw::workspace::node::build "${install_dir}/client" "${username}"
 	mkdir -p "${install_dir}/static"
-	local item
 	for item in "${install_dir}/client/dist"/*; do
 		[[ -e "${item}" ]] || continue
 		zenfw::fs::copy "${item}" "${install_dir}/static/$(basename "${item}")"
@@ -155,20 +127,20 @@ _provision() {
 	# fs::copy can leave the static tree root-owned; the service user must read index.html.
 	zenfw::permission::read_exec::set "${install_dir}/static" "${username}" "${username}"
 	[[ -f "${install_dir}/static/index.html" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.suggestarr.web_ui_did_not_become_ready" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.suggestarr.web_ui_did_not_become_ready" "${app_name}")" >&2
 		return 1
 	}
 	zenfw::workspace::venv::create "${install_dir}" "${username}" false
 	[[ -f "${install_dir}/api_service/requirements.txt" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.suggestarr.api_service_requirements_txt_not_found" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.suggestarr.api_service_requirements_txt_not_found" "${app_name}")" >&2
 		return 1
 	}
 	zenfw::workspace::user::run "${username}" "${install_dir}" "uv pip install -r api_service/requirements.txt" || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_pip_install_failed_in" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.uv_pip_install_failed_in" "${app_name}" "${install_dir}")" >&2
 		return 1
 	}
 	zenfw::workspace::user::run "${username}" "${install_dir}" ".venv/bin/python -m uvicorn --version" > /dev/null 2>&1 || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.suggestarr.uvicorn_missing_after_pip_install" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.suggestarr.uvicorn_missing_after_pip_install" "${app_name}")" >&2
 		return 1
 	}
 }
