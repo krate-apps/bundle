@@ -13,11 +13,9 @@ _add() {
 }
 
 _config() {
-	local default_port config_file base
+	local config_file base
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	base="${url_base:-}"
 	[[ "${base}" == "/" ]] && base=""
 	config_file="${data_dir}/config.yaml"
