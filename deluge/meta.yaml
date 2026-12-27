@@ -10,8 +10,7 @@ tier: pro
 category: download
 install_mode: local
 autocomplete_options:
-  - -b
-  - -B
+  - --version
 ui_options:
   branches:
     options:

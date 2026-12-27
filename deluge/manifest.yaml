@@ -19,8 +19,8 @@ dependencies:
       packages: curl wget ca-certificates python3.13 python3.13-venv python3.13-dev python3-rencode build-essential libffi-dev pkg-config
 install:
   # Vendor slots from krate-apps/snapshots (BINARIES_CATALOG). Not git branches:
-  # main/stable = newest unlocked normal release; beta = newest unlocked pre-release.
-  # -B selects any unlocked packaged slot. Resolved by binary::slot::resolve.
+  # default is the newest unlocked packaged version. --version selects any unlocked build.
+  # Resolved by binary::slot::resolve.
   release:
     branches:
       main: stable
