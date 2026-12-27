@@ -8,25 +8,38 @@ set -euo pipefail
 
 _add() {
 	zenfw::workspace::uv::install
-	_fetch_source
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	_provision_runtime
+	_provision
 	zenfw::service::generate "${app_name}" false false
 	_config
 }
 
-_http_root() {
-	local http_root="${url_base}"
+_config() {
+	local http_root url config_file pair key val i
+	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
+	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
+	# Let SickGear write a complete config.ini; a four-key stub is rejected as invalid.
+	zenfw::fs::env::set "${env_file}" "PORT" "${default_port}"
+	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
+	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
+	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
+	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
+	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
+	config_file="${data_dir}/config.ini"
+	for i in $(seq 1 90); do
+		if [[ -f "${config_file}" ]] && grep -qE '^[[:space:]]*config_version[[:space:]]*=' "${config_file}"; then
+			break
+		fi
+		sleep 1
+		if [[ "${i}" -eq 90 ]]; then
+			zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.sickgear.web_ui_did_not_become_ready" "${app_name}")"
+		fi
+	done
+	# Stop first: SickGear rewrites config.ini on SIGINT and would undo a live patch.
+	zenfw::service::manage stop "${service_unit}"
+	http_root="${url_base}"
 	[[ "${http_root}" == */ ]] || http_root="${http_root}/"
 	[[ "${http_root}" == /* ]] || http_root="/${http_root}"
 	[[ "${http_root}" == "/" ]] && http_root=""
-	printf '%s\n' "${http_root}"
-}
-
-_patch_config() {
-	local default_port="${1:?}" config_file http_root pair key val
-	config_file="${data_dir}/config.ini"
-	http_root="$(_http_root)"
 	[[ -f "${config_file}" ]] || return 1
 	grep -q '^\[General\]' "${config_file}" || printf '\n[General]\n' >>"${config_file}"
 	for pair in "web_port=${default_port}" "web_host=127.0.0.1" "web_root=${http_root}" "launch_browser=0"; do
@@ -39,22 +52,7 @@ _patch_config() {
 		fi
 	done
 	zenfw::permission::private::set "${config_file}" "${username}" "${username}"
-}
-
-_wait_config() {
-	local config_file="${data_dir}/config.ini" i
-	for i in $(seq 1 90); do
-		if [[ -f "${config_file}" ]] && grep -qE '^[[:space:]]*config_version[[:space:]]*=' "${config_file}"; then
-			return 0
-		fi
-		sleep 1
-	done
-	return 1
-}
-
-_wait_ui() {
-	local default_port="${1:?}" http_root url
-	http_root="$(_http_root)"
+	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
 	url="http://127.0.0.1:${default_port}${http_root}"
 	[[ "${url}" == */ ]] || url="${url}/"
 	# Caddy keeps the /{user}/sickgear prefix, so the UI must answer on that path.
@@ -62,60 +60,35 @@ _wait_ui() {
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.sickgear.web_ui_did_not_become_ready" "${app_name}")"
 }
 
-_config() {
-	local default_port
-	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
-	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
-	# Let SickGear write a complete config.ini; a four-key stub is rejected as invalid.
-	zenfw::fs::env::set "${env_file}" "PORT" "${default_port}"
-	zenfw::permission::private::set "${env_file}" "${username}" "${username}"
-	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	zenfw::permission::exec_exec::set "${install_dir}/.venv" "${username}" "${username}"
-	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
-	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
-	_wait_config || zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.sickgear.web_ui_did_not_become_ready" "${app_name}")"
-	# Stop first: SickGear rewrites config.ini on SIGINT and would undo a live patch.
-	zenfw::service::manage stop "${service_unit}"
-	_patch_config "${default_port}"
-	zenfw::service::manage start "${service_unit}" || zenfw::service::manage restart "${service_unit}"
-	_wait_ui "${default_port}"
-}
-
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_fetch_source
-	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
-	_provision_runtime
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
-_fetch_source() {
+_provision() {
 	local ref
 	ref="$(app::update_branch)"
 	rm -rf "${install_dir:?}" 2>/dev/null || true
 	if [[ "${ref}" == "release" ]]; then
 		app::release::get "${install_dir}" "${app_repo}" source >/dev/null || return 1
-		return 0
+	else
+		[[ -n "${ref}" ]] || return 1
+		zenfw::git::clone "${app_repo}" "${install_dir}" "${ref}" false replace
 	fi
-	[[ -n "${ref}" ]] || return 1
-	zenfw::git::clone "${app_repo}" "${install_dir}" "${ref}"
-}
-
-_provision_runtime() {
+	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	# Do not force 3.12 via .python-version: zenfw venv::create often returns
 	# venv_created_but_build_failed / venv_dir_not_found_after_creation.
 	[[ -f "${install_dir}/requirements.txt" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.requirements_txt_missing_in" "${app_name}" "${install_dir}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.shared.requirements_txt_missing_in" "${app_name}" "${install_dir}")" >&2
 		return 1
 	}
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	zenfw::workspace::venv::create "${install_dir}" "${username}" false
 	zenfw::workspace::user::run "${username}" "${install_dir}" \
 		"uv pip install -r requirements.txt" || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.sickgear.uv_venv_pip_install_requirements_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.sickgear.uv_venv_pip_install_requirements_failed" "${app_name}")" >&2
 		return 1
 	}
 	test -f "${install_dir}/sickgear.py"
