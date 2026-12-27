@@ -2,26 +2,19 @@
 # shellcheck disable=SC1090,SC2154
 [[ -n "${KRATE_HANDLER_CONTEXT_FILE:-}" && -f "${KRATE_HANDLER_CONTEXT_FILE}" ]] && . "${KRATE_HANDLER_CONTEXT_FILE}"
 # @file applications/community/stremio/stremio
-# @project KRATE
 # @description Stremio streaming server — zenfw release channel + dl.strem.io server.js + Node/ffmpeg.
 set -euo pipefail
 
 readonly _NODE_VERSION="22.19.0"
 
-_node() { printf '%s' "/home/${username}/.local/share/pnpm/bin/node"; }
-
 _add() {
-	_provision_node
-	_fetch
+	_provision
 	_config
 }
 
 _config() {
-	local default_port
 	mkdir -p "${data_dir}" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	[[ -f "${env_file}" ]] || : >"${env_file}"
 	zenfw::fs::env::set "${env_file}" "SERVER_PORT" "${default_port}"
 	zenfw::fs::env::set "${env_file}" "APP_PATH" "${data_dir}"
@@ -36,28 +29,21 @@ _config() {
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::generate "${app_name}" false false
 	zenfw::service::manage restart "${service_unit}"
-	_wait_ui "${default_port}"
-}
-
-_wait_ui() {
-	local default_port="${1:?}" url
-	url="http://127.0.0.1:${default_port}/"
-	zenfw::request::wait::ping "${url}" 60 1000 false || \
+	zenfw::request::wait::ping "http://127.0.0.1:${default_port}/" 60 1000 false || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.stremio.web_ui_did_not_become_ready" "${app_name}")"
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	_provision_node
-	_fetch
+	_provision
 	_config
 	zenfw::software::backup::create "${app_name}" "manual" "${data_dir}" "${username}"
 }
 
-_provision_node() {
-	local pnpm_home node_bin
+_provision() {
+	local pnpm_home node_bin tmpdir ver src server_js
 	pnpm_home="/home/${username}/.local/share/pnpm"
-	node_bin="$(_node)"
+	node_bin="${pnpm_home}/bin/node"
 	mkdir -p "${pnpm_home}/bin"
 	zenfw::workspace::pnpm::prepare "${username}"
 	zenfw::workspace::user::run "${username}" "/home/${username}" \
@@ -66,30 +52,25 @@ _provision_node() {
 		/usr/local/bin/pnpm runtime set node '${_NODE_VERSION}' -g; \
 		command -v node >/dev/null && node -v"
 	[[ -x "${node_bin}" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.stremio.node_runtime_missing_at" "${app_name}" "${node_bin}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.stremio.node_runtime_missing_at" "${app_name}" "${node_bin}")" >&2
 		return 1
 	}
-}
-
-# Clone server-docker (no GitHub API). server.js comes from dl.strem.io via download_server.sh.
-_fetch() {
-	local tmpdir ver src
 	tmpdir="$(mktemp -d)"
 	src="${tmpdir}/src"
 	mkdir -p "${src}"
-	zenfw::git::clone "${app_repo}" "${src}" "$(app::update_branch)" ||
-		zenfw::git::clone "${app_repo}" "${src}" || {
+	zenfw::git::clone "${app_repo}" "${src}" "$(app::update_branch)" false replace ||
+		zenfw::git::clone "${app_repo}" "${src}" "" false replace || {
 		rm -rf "${tmpdir}"
 		return 1
 	}
 	[[ -f "${src}/download_server.sh" ]] ||
 		src="$(find "${tmpdir}/src" -maxdepth 3 -type f -name download_server.sh -printf '%h\n' 2>/dev/null | head -1 || true)"
 	[[ -n "${src}" && -f "${src}/download_server.sh" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.stremio.download_server_sh_missing_after_zenfw_release_extract" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.stremio.download_server_sh_missing_after_zenfw_release_extract" "${app_name}")" >&2
 		rm -rf "${tmpdir}"
 		return 1
 	}
-	ver="$(git -C "${src}" describe --tags --abbrev=0 2>/dev/null || true)"
+	ver="$(zenfw::git::describe "${src}" 2>/dev/null || true)"
 	[[ -n "${ver}" ]] || ver="$(basename "${src}" | sed -E 's/.*-v?/v/;s/^v?/v/')"
 	case "${ver}" in
 	v*) ;;
@@ -103,33 +84,23 @@ _fetch() {
 		return 1
 	}
 	[[ -f "${src}/server.js" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.stremio.server_js_missing_after_download_server_sh" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.stremio.server_js_missing_after_download_server_sh" "${app_name}")" >&2
 		rm -rf "${tmpdir}"
 		return 1
 	}
 	mkdir -p "${install_dir}"
 	zenfw::fs::move "${src}/server.js" "${install_dir}/server.js"
 	zenfw::permission::read_exec::set "${install_dir}/server.js" "${username}" "${username}"
-	_patch_server
+	server_js="${install_dir}/server.js"
+	if ! grep -q 'process.env.SERVER_PORT' "${server_js}"; then
+		sed -i 's/createServer(app)), port = 11470;/createServer(app)), port = Number(process.env.SERVER_PORT || process.env.PORT || 11470);/' \
+			"${server_js}"
+		perl -i -0pe 's/server\.listen\(port\), server\.on\("error", \(function\(err\) \{\s*port\+\+ < 11474 \? \(console\.warn\(err\), server\.listen\(port\)\) : console\.error\(err\);\s*\}\)/server.listen(port, "127.0.0.1"), server.on("error", (function(err) {\n            console.error(err);\n        })/s' \
+			"${server_js}"
+		"${node_bin}" --check "${server_js}"
+	fi
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	app::version::set "${ver}"
 	app::lifecycle::record_effective_branch
 	rm -rf "${tmpdir}"
-}
-
-# Upstream hardcodes :11470 and may listen on all interfaces; bind loopback + SERVER_PORT.
-_patch_server() {
-	local server_js="${install_dir}/server.js"
-	[[ -f "${server_js}" ]] || return 1
-	if grep -q 'process.env.SERVER_PORT' "${server_js}"; then
-		return 0
-	fi
-	# Port assignment next to createServer(app).
-	sed -i 's/createServer(app)), port = 11470;/createServer(app)), port = Number(process.env.SERVER_PORT || process.env.PORT || 11470);/' \
-		"${server_js}"
-	# Drop the 11470–11474 bump and force loopback (first matching listen/error block only).
-	# Keep the original closing paren count: the listen/error block ends with `})`, not `}))`.
-	perl -i -0pe 's/server\.listen\(port\), server\.on\("error", \(function\(err\) \{\s*port\+\+ < 11474 \? \(console\.warn\(err\), server\.listen\(port\)\) : console\.error\(err\);\s*\}\)/server.listen(port, "127.0.0.1"), server.on("error", (function(err) {\n            console.error(err);\n        })/s' \
-		"${server_js}"
-	"$(_node)" --check "${server_js}"
 }
