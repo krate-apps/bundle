@@ -7,9 +7,7 @@
 set -euo pipefail
 
 _add() {
-	rm -rf "${install_dir:?}" 2>/dev/null || true
-	mkdir -p "${install_dir}"
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" false replace
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision
 	_config
@@ -17,11 +15,9 @@ _add() {
 }
 
 _config() {
-	local default_port base_path index_js
+	local base_path index_js
 	mkdir -p "${data_dir}/config" "${data_dir}/custom" "$(dirname "${env_file}")"
 	zenfw::permission::read_exec::set "${data_dir}" "${username}" "${username}"
-	default_port="${service_default_port//[^0-9]/}"
-	: "${default_port:?}"
 	base_path="${url_base:-}"
 	[[ "${base_path}" == "/" ]] && base_path=""
 	# Persist settings / custom assets under data_dir.
@@ -64,20 +60,13 @@ PY
 	zenfw::proxy::generate "${app_name}" "${default_port}" "${url_base}" true "${username}"
 	zenfw::service::generate "${app_name}" false false
 	zenfw::service::manage start "${service_unit}"
-	_wait_ui "${default_port}" "${base_path}"
-}
-
-_wait_ui() {
-	local default_port="${1:?}" base_path="${2:-}" url
-	url="http://127.0.0.1:${default_port}${base_path}/"
-	zenfw::request::wait::ping "${url}" 60 1000 true || \
+	zenfw::request::wait::ping "http://127.0.0.1:${default_port}${base_path}/" 60 1000 true || \
 		zenfw::status::error "$(zenfw::intl::trans "lifecycle.error.posterr.web_ui_did_not_become_ready" "${app_name}")"
 }
 
 _update() {
 	zenfw::service::manage stop "${service_unit}"
-	rm -rf "${install_dir:?}"/* "${install_dir:?}"/.[!.]* 2>/dev/null || true
-	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)"
+	zenfw::git::clone "${app_repo}" "${install_dir}" "$(app::update_branch)" false contents
 	zenfw::permission::read_exec::set "${install_dir}" "${username}" "${username}"
 	_provision
 	_config
@@ -118,7 +107,7 @@ _ensure_request_module() {
 	zenfw::workspace::user::run "${username}" "${install_dir}" \
 		"PNPM_HOME=/home/${username}/.local/share/pnpm PATH=/home/${username}/.local/share/pnpm/bin:/usr/local/bin:/usr/bin:/bin CI=true HUSKY=0 pnpm add request --ignore-scripts" || true
 	[[ -d "${install_dir}/node_modules/request" ]] || {
-		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.posterr.request_module_install_failed" "${app_name}" 2>/dev/null | awk 'NR==1{print; exit}')" >&2
+		printf '%s\n' "$(zenfw::intl::trans "lifecycle.error.posterr.request_module_install_failed" "${app_name}")" >&2
 		return 1
 	}
 }
