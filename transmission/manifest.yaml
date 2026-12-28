@@ -53,6 +53,7 @@ files:
   config:
     - /home/%i/.krate/applications/transmission.env
     - /home/%i/.config/transmission/settings.json
+    - /home/%i/.krate/extensions/theme-transmission-krate
   proxy:
     - /etc/caddy/softwares/%i.transmission.caddy
   binary:
