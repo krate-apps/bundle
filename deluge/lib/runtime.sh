@@ -2,49 +2,26 @@
 # Deluge theme deploy, venv deps, WebUI hash, and core.conf bootstrap.
 
 readonly DELUGE_BINARY_FAMILY="${DELUGE_BINARY_FAMILY:-deluge}"
-readonly KRATE_APPS_EXTENSIONS="${KRATE_APPS_EXTENSIONS:-/opt/Krate/share/applications/apps-extensions}"
-
-deluge_find_themes_css() {
-	local vendor_root="$1" d
-	for d in \
-		"${vendor_root}/usr/lib/python3/dist-packages/deluge/ui/web/themes/css" \
-		"${vendor_root}/usr/lib/python3.13/site-packages/deluge/ui/web/themes/css" \
-		"${vendor_root}/usr/lib/python3.12/site-packages/deluge/ui/web/themes/css" \
-		"${vendor_root}/usr/lib/python3.11/site-packages/deluge/ui/web/themes/css"; do
-		[[ -d "${d}" ]] && { printf '%s\n' "${d}"; return 0; }
-	done
-	find "${vendor_root}" -type d -path '*/deluge/ui/web/themes/css' 2>/dev/null | head -n1
-}
 
 deluge_deploy_theme() {
 	local vendor_root="$1"
-	local src="${KRATE_APPS_EXTENSIONS}/deluge/themes"
-	local dest="${install_dir}/krate-theme" themes_css xtheme web_index
-	[[ -f "${src}/plugin.info" || -f "${src}/init.js" ]] || src="${KRATE_APPS_EXTENSIONS}/deluge/theme"
-	[[ -f "${src}/plugin.info" || -f "${src}/init.js" ]] || src="${KRATE_APPS_EXTENSIONS}/deluge/themes/Krate"
-	[[ -f "${src}/plugin.info" || -f "${src}/init.js" ]] || {
-		echo "deluge: Krate theme not found under ${KRATE_APPS_EXTENSIONS}/deluge/themes (skip)" >&2
+	local tmp dest="${install_dir}/krate-theme" src
+	: "${vendor_root}"
+	tmp="$(mktemp -d /tmp/krate-deluge-theme.XXXXXX)"
+	if ! zenfw::git::folder::download "${tmp}" "krate-apps/extensions" "main" "deluge/themes"; then
+		echo "deluge: Krate theme download skipped" >&2
+		rm -rf "${tmp}"
 		return 0
-	}
+	fi
+	src="${tmp}/extensions/deluge/themes"
 	rm -rf "${dest}"; mkdir -p "${dest}"
 	zenfw::fs::copy "${src}" "${dest}"
+	rm -f "${dest}/meta.yaml"
+	rm -rf "${dest}/.git" "${dest}/.github"
 	zenfw::permission::read_exec::set "${dest}" "${username}" "${username}"
-	themes_css="$(deluge_find_themes_css "${vendor_root}")"
-	xtheme="${src}/themes/css/xtheme-krate.css"
-	[[ -f "${xtheme}" ]] || xtheme="${dest}/themes/css/xtheme-krate.css"
-	if [[ -n "${themes_css}" && -f "${xtheme}" ]]; then
-		install -d -m 0755 "${themes_css}"
-		cp -f "${xtheme}" "${themes_css}/xtheme-krate.css"
-	else
-		echo "deluge: could not install xtheme-krate.css into vendor WebUI" >&2
-	fi
-	web_index="$(find "${vendor_root}" -type f -path '*/deluge/ui/web/index.html' 2>/dev/null | head -n1 || true)"
-	if [[ -n "${web_index}" && -f "${web_index}" ]] && ! grep -q 'krate-theme/init.js' "${web_index}"; then
-		zenfw::fs::copy "${web_index}" "${web_index}.kr-bak"
-		# shellcheck disable=SC2016
-		sed -i 's|</head>|        <!-- Krate theme -->\n        <link rel="stylesheet" type="text/css" href="${base}krate-theme/style.css"/>\n        <script defer type="text/javascript" src="${base}krate-theme/init.js"></script>\n    </head>|' "${web_index}" \
-			|| echo "deluge: could not patch index.html for Krate init" >&2
-	fi
+	install -d -m 0755 "/home/${username}/.krate/extensions"
+	printf '%s\n' "theme-deluge-krate" > "/home/${username}/.krate/extensions/theme-deluge-krate"
+	rm -rf "${tmp}"
 }
 
 deluge_install_venv_deps() {

@@ -1,7 +1,5 @@
-# Deluge: strip_prefix + portal auth + Krate theme static.
-# Theme assets stay unauthenticated (Flood pattern) so CSS/JS load on the login page.
-# init.js is injected in vendor index.html (${base}krate-theme/init.js) — no HTML replace.
-# xtheme-krate.css is copied into Deluge vendor themes/css at deploy.
+# Deluge: strip_prefix + portal auth + Krate theme static files.
+# Theme assets stay unauthenticated so CSS/JS can load later; activation is separate.
 @app_route_{{ROUTE_TAG}}_slash {
 	path {{BASE}}
 }

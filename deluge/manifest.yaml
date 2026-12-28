@@ -63,6 +63,7 @@ files:
   service: /etc/systemd/system/deluge@.service
   config:
     - /home/%i/.krate/applications/deluge.env
+    - /home/%i/.krate/extensions/theme-deluge-krate
   proxy:
     - /etc/caddy/softwares/%i.deluge.caddy
   binary:
