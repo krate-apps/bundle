@@ -49,6 +49,7 @@ files:
   service: /etc/systemd/system/qbittorrent@.service
   config:
     - /home/%i/.krate/applications/qbittorrent.env
+    - /home/%i/.krate/extensions/theme-qbittorrent-krate
   proxy:
     - /etc/caddy/softwares/path/%i.qbittorrent.caddy
   binary:

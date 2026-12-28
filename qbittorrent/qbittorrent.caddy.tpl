@@ -27,19 +27,13 @@ route @app_route_{{ROUTE_TAG}}_krate {
 	file_server
 }
 # Shell document only — mutually exclusive with _rest by path.
+# Theme files are served from /krate-theme; HTML injection waits for activation.
 @app_route_{{ROUTE_TAG}}_shell {
 	path {{BASE_SLASH}} {{BASE_SLASH}}index.html
 }
 route @app_route_{{ROUTE_TAG}}_shell {
 	authorize with torrent_apps_policy
 	uri strip_prefix {{BASE}}
-	replace {
-		match {
-			header Content-Type text/html*
-		}
-		# Only init.js — it pins style.css?kr=VERSION. Bust init itself too.
-		`</head>` `<script defer src="{{BASE_SLASH}}krate-theme/init.js?kr=1.0.0"></script></head>`
-	}
 	reverse_proxy {{UPSTREAM}} {
 		flush_interval -1
 		header_up Host 127.0.0.1:{{PORT}}
