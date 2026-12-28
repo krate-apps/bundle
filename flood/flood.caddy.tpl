@@ -1,4 +1,4 @@
-# Flood: default (no strip) proxy + Krate theme static + HTML inject.
+# Flood: default (no strip) proxy + Krate theme static files (injection waits for activation).
 @app_route_{{ROUTE_TAG}}_slash {
 	path {{BASE}}
 }
@@ -11,16 +11,12 @@ route @app_route_{{ROUTE_TAG}}_krate {
 	root * /opt/{{USERNAME}}/flood/krate-theme
 	file_server
 }
-# Theme inject on document navigations only. Skip /api/* so SSE activity-stream
-# is not buffered by replace-response (that hang left /overview on the spinner).
+# Document navigations. Skip /api/* so SSE activity-stream is not buffered.
 @app_route_{{ROUTE_TAG}}_doc {
 	path {{BASE}} {{BASE_SLASH}} {{BASE_SLASH}}*
 	not path {{BASE_SLASH}}api {{BASE_SLASH}}api/*
 }
 route @app_route_{{ROUTE_TAG}}_doc {
-	replace {
-		`</head>` `<link rel="stylesheet" type="text/css" href="{{BASE_SLASH}}krate-theme/style.css"><script defer src="{{BASE_SLASH}}krate-theme/init.js"></script></head>`
-	}
 	reverse_proxy {{UPSTREAM}} {
 		flush_interval -1
 		header_up Host {host}

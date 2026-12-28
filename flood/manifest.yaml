@@ -51,6 +51,7 @@ files:
   service: /etc/systemd/system/flood@.service
   config:
     - /home/%i/.krate/applications/flood.env
+    - /home/%i/.krate/extensions/theme-flood-krate
   database:
     - /home/%i/.config/flood/db
   proxy:
