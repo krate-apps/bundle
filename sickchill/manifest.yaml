@@ -72,6 +72,12 @@ files:
 autogen:
   - default_port
 manage:
+  password:
+    file: /home/%i/.config/sickchill/config.ini
+    key: web_password
+  apikey:
+    file: /home/%i/.config/sickchill/config.ini
+    key: api_key
   port: true
 security:
   network: true
