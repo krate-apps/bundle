@@ -63,6 +63,8 @@ files:
     - /opt/%i/duplicati/duplicati-server
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
