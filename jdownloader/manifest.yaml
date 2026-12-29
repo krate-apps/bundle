@@ -90,6 +90,9 @@ autogen:
   - default_port
   - ssl_port
 manage:
+  password:
+    file: /home/%i/.krate/applications/jdownloader.env
+    key: JDWEB2_PASSWORD
   port: true
 security:
   network: true
