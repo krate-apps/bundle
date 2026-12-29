@@ -62,6 +62,8 @@ files:
     - /opt/%i/muxarr/ffmpeg/ffprobe
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
