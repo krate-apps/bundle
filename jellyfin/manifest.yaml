@@ -67,6 +67,12 @@ files:
 autogen:
   - apikey
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/jellyfin/config/network.xml
+    key:
+      - InternalHttpPort
+      - PublicHttpPort
 security:
   network: true
   filesystem:
