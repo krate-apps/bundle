@@ -36,6 +36,9 @@ systemd:
         TMPDIR: /home/%i/.tmp/episeerr
         PYTHONUNBUFFERED: "1"
         PYTHONPATH: /opt/%i/episeerr
+        PORT: "{default_port}"
+        GUNICORN_CMD_ARGS: "--bind 127.0.0.1:{default_port}"
+        SECRET_KEY: "{apikey}"
   exec:
     pre:
       - /bin/mkdir
@@ -63,6 +66,9 @@ manage:
   password:
     file: /home/%i/.krate/applications/episeerr.env
     key: AUTH_PASSWORD
+  apikey:
+    file: /home/%i/.krate/applications/episeerr.env
+    key: SECRET_KEY
   port: true
 security:
   network: true
