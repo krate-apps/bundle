@@ -34,6 +34,9 @@ systemd:
         SONARR__SERVER__ENABLESSL: "False"
         SONARR__SERVER__SSLPORT: "{ssl_port}"
         SONARR__AUTH__APIKEY: "{apikey}"
+        PORT: "{default_port}"
+        SSL_PORT: "{ssl_port}"
+        API_KEY: "{apikey}"
         SONARR__UPDATE__BRANCH: "develop"
         SONARR__APP__LAUNCHBROWSER: "False"
         SONARR__APP__INSTANCENAME: "{instance_name}"
@@ -62,6 +65,11 @@ autogen:
   - apikey
   - default_port
   - ssl_port
+manage:
+  password:
+    via: servarr
+  apikey: true
+  port: true
 security:
   network: true
   filesystem:
