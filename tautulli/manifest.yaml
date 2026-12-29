@@ -68,6 +68,13 @@ files:
 autogen:
   - apikey
   - default_port
+manage:
+  apikey:
+    file: /home/%i/.config/tautulli/config.ini
+    key: api_key
+  port:
+    file: /home/%i/.config/tautulli/config.ini
+    key: http_port
 security:
   network: true
   filesystem:
