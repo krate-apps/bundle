@@ -59,6 +59,11 @@ files:
 autogen:
   - apikey
   - default_port
+manage:
+  password:
+    file: /home/%i/.krate/applications/episeerr.env
+    key: AUTH_PASSWORD
+  port: true
 security:
   network: true
   filesystem:
