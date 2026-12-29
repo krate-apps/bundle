@@ -49,6 +49,10 @@ files:
 autogen:
   - apikey
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/autobrr/config.toml
+    key: port
 security:
   network: true
   filesystem:
