@@ -59,6 +59,8 @@ files:
     - /opt/%i/unpackerr/unpackerr
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
