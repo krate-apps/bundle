@@ -60,6 +60,10 @@ files:
     - /opt/%i/requestrr/Requestrr.WebApi
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/requestrr/settings.json
+    key: Port
 security:
   network: true
   filesystem:
