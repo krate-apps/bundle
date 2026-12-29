@@ -60,6 +60,10 @@ files:
     - /opt/%i/flexget/.venv/bin/flexget
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/flexget/config.yml
+    key: web_server.port
 security:
   network: true
   filesystem:
