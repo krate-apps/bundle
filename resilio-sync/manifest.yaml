@@ -66,6 +66,13 @@ files:
     - /opt/%i/resilio-sync/rslsync
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/resilio-sync/sync.conf
+    key: webui.listen
+    value: "127.0.0.1:{port}"
+    offset_key: listening_port
+    offset: 1
 security:
   network: true
   filesystem:
