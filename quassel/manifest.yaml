@@ -72,6 +72,8 @@ files:
 autogen:
   - default_port
   - ssl_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
