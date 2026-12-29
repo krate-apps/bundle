@@ -37,6 +37,9 @@ systemd:
         RADARR__SERVER__ENABLESSL: "False"
         RADARR__SERVER__SSLPORT: "{ssl_port}"
         RADARR__AUTH__APIKEY: "{apikey}"
+        PORT: "{default_port}"
+        SSL_PORT: "{ssl_port}"
+        API_KEY: "{apikey}"
         RADARR__UPDATE__BRANCH: "master"
         RADARR__APP__LAUNCHBROWSER: "False"
         RADARR__APP__INSTANCENAME: "{instance_name}"
@@ -65,6 +68,11 @@ autogen:
   - apikey
   - default_port
   - ssl_port
+manage:
+  password:
+    via: servarr
+  apikey: true
+  port: true
 security:
   network: true
   filesystem:
