@@ -16,7 +16,7 @@ uwsgi_bin="${venv}/bin/uwsgi"
 ini="/opt/Krate/share/applications/core/dispatcharr/krate-uwsgi.ini"
 
 : "${PORT:?PORT is required}"
-: "${DAPHNE_PORT:?DAPHNE_PORT is required}"
+DAPHNE_PORT="$((PORT + 1))"
 
 cd "${install_dir}"
 [[ -f "${install_dir}/.env" ]] && { set -a; # shellcheck source=/dev/null
