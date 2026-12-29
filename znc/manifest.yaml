@@ -57,6 +57,10 @@ files:
     - /opt/%i/znc/bin/znc
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/znc/configs/znc.conf
+    key: Port
 security:
   network: true
   filesystem:
