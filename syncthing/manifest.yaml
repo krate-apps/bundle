@@ -66,6 +66,9 @@ files:
 autogen:
   - default_port
 manage:
+  apikey:
+    file: /home/%i/.config/syncthing/config.xml
+    key: apikey
   port: true
 security:
   network: true
