@@ -64,6 +64,8 @@ files:
     - /opt/%i/scraparr/.venv/bin/python
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
