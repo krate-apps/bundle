@@ -53,6 +53,8 @@ files:
     - /opt/%i/cleanuparr/Cleanuparr
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
