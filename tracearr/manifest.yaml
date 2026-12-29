@@ -69,6 +69,8 @@ files:
     - /usr/local/bin/pnpm
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
