@@ -57,6 +57,8 @@ files:
     - /opt/%i/lingarr/Lingarr.Server
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
