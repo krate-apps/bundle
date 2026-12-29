@@ -63,6 +63,17 @@ files:
 autogen:
   - apikey
   - default_port
+manage:
+  password:
+    file: /home/%i/.config/bazarr4k/config/config.yaml
+    key: auth.password
+    hash: md5
+  apikey:
+    file: /home/%i/.config/bazarr4k/config/config.yaml
+    key: auth.apikey
+  port:
+    file: /home/%i/.config/bazarr4k/config/config.yaml
+    key: general.port
 security:
   network: true
   filesystem:
