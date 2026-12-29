@@ -60,6 +60,10 @@ files:
     - /home/%i/.krate/active/transmission-daemon/usr/bin/transmission-daemon
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/transmission/settings.json
+    key: rpc-port
 security:
   network: true
   filesystem:
