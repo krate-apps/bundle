@@ -63,6 +63,9 @@ manage:
   password:
     file: /home/%i/.config/sabnzbd/sabnzbd.ini
     key: password
+  apikey:
+    file: /home/%i/.config/sabnzbd/sabnzbd.ini
+    key: api_key
   port:
     file: /home/%i/.config/sabnzbd/sabnzbd.ini
     key: port
