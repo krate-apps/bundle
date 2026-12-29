@@ -70,6 +70,8 @@ files:
     - /opt/%i/flaresolverr/_internal/chrome/chrome
 autogen:
   - default_port
+manage:
+  port: true
 version:
   probes:
     - type: file
