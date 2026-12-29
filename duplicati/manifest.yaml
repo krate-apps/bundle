@@ -64,6 +64,11 @@ files:
 autogen:
   - default_port
 manage:
+  password:
+    file: /home/%i/.krate/applications/duplicati.env
+    key:
+      - DUPLICATI_PASSWORD
+      - DUPLICATI__WEBSERVICE_PASSWORD
   port: true
 security:
   network: true
