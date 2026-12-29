@@ -71,6 +71,8 @@ files:
     - /opt/%i/sickchill/.venv/bin/python
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
