@@ -69,6 +69,14 @@ autogen:
   - apikey
   - default_port
   - ssl_port
+manage:
+  password:
+    file: /home/%i/.config/nzbget/nzbget.conf
+    key: ControlPassword
+  port:
+    file: /home/%i/.config/nzbget/nzbget.conf
+    key: ControlPort
+    ssl_key: SecurePort
 security:
   network: true
   filesystem:
