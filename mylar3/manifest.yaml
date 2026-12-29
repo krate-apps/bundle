@@ -70,6 +70,8 @@ files:
     - /opt/%i/mylar3/.venv/bin/python
 autogen:
   - default_port
+manage:
+  port: true
 version:
   probes:
     - type: file
