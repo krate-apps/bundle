@@ -52,6 +52,10 @@ files:
     - /opt/%i/checkrr/checkrr
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/checkrr/checkrr.yaml
+    key: webserver.port
 security:
   network: true
   filesystem:
