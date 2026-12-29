@@ -25,6 +25,7 @@ systemd:
       mode: "0600"
       variables:
         TMPDIR: /home/%i/.tmp/filebrowser
+        PORT: "{default_port}"
   exec:
     pre:
       - /bin/mkdir
@@ -35,6 +36,10 @@ systemd:
       - /opt/%i/filebrowser/filebrowser
       - -d
       - /home/%i/.config/filebrowser/filebrowser.db
+      - --address
+      - 127.0.0.1
+      - --port
+      - ${PORT}
 files:
   service: /etc/systemd/system/filebrowser@.service
   config:
@@ -48,6 +53,8 @@ files:
     - /opt/%i/filebrowser/filebrowser
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
