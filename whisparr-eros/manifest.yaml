@@ -36,6 +36,9 @@ systemd:
         WHISPARR__SERVER__ENABLESSL: "False"
         WHISPARR__SERVER__SSLPORT: "{ssl_port}"
         WHISPARR__AUTH__APIKEY: "{apikey}"
+        PORT: "{default_port}"
+        SSL_PORT: "{ssl_port}"
+        API_KEY: "{apikey}"
         WHISPARR__UPDATE__BRANCH: "master"
         WHISPARR__APP__LAUNCHBROWSER: "False"
         WHISPARR__APP__INSTANCENAME: "{instance_name}"
@@ -64,6 +67,11 @@ autogen:
   - apikey
   - default_port
   - ssl_port
+manage:
+  password:
+    via: servarr
+  apikey: true
+  port: true
 security:
   network: true
   filesystem:
