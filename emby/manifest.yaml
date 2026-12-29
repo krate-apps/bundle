@@ -54,6 +54,12 @@ files:
     - /opt/%i/emby/bin/emby-server
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/emby-server/config/system.xml
+    key:
+      - HttpServerPortNumber
+      - PublicPort
 security:
   network: true
   filesystem:
