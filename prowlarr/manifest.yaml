@@ -61,6 +61,11 @@ autogen:
   - apikey
   - default_port
   - ssl_port
+manage:
+  password:
+    via: servarr
+  apikey: true
+  port: true
 security:
   network: true
   filesystem:
