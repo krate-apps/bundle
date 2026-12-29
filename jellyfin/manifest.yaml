@@ -68,6 +68,11 @@ autogen:
   - apikey
   - default_port
 manage:
+  apikey:
+    file: /home/%i/.config/jellyfin/data/jellyfin.db
+    table: ApiKeys
+    key: AccessToken
+    where: "Name = 'krate-jellyfin-{username}'"
   port:
     file: /home/%i/.config/jellyfin/config/network.xml
     key:
