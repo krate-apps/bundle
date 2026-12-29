@@ -73,6 +73,14 @@ files:
     - /usr/bin/calibre-server
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/calibre/app.db
+    table: settings
+    key:
+      - config_port
+      - config_external_port
+    where: "1=1"
 security:
   network: true
   filesystem:
