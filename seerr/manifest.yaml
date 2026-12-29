@@ -36,6 +36,8 @@ systemd:
         CYPRESS_INSTALL_BINARY: "0"
         PNPM_HOME: /home/%i/.local/share/pnpm
         PATH: /home/%i/.local/share/pnpm/bin:/home/%i/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin
+        PORT: "{default_port}"
+        HOST: "127.0.0.1"
   exec:
     pre:
       - /bin/mkdir
@@ -51,6 +53,7 @@ files:
   service: /etc/systemd/system/seerr@.service
   config:
     - /home/%i/.krate/applications/seerr.env
+    - /home/%i/.config/seerr/config/settings.json
   database:
     - /home/%i/.config/seerr/config/db/db.sqlite3
   proxy:
@@ -59,6 +62,11 @@ files:
     - /home/%i/.local/share/pnpm/bin/node
 autogen:
   - default_port
+manage:
+  apikey:
+    file: /home/%i/.config/seerr/config/settings.json
+    key: main.apiKey
+  port: true
 security:
   network: true
   filesystem:
