@@ -72,6 +72,10 @@ files:
     - /opt/%i/pyload/.venv/bin/pyload
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/pyload/settings/pyload.cfg
+    key: port
 security:
   network: true
   filesystem:
