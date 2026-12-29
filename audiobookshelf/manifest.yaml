@@ -68,6 +68,8 @@ files:
     - /home/%i/.local/share/pnpm/bin/node
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
