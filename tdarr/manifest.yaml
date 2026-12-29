@@ -65,6 +65,8 @@ files:
     - /opt/%i/tdarr/Tdarr_Server/runtime/Tdarr_Server_Runtime
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
