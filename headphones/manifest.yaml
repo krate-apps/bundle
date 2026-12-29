@@ -70,6 +70,8 @@ files:
     - /opt/%i/headphones/.venv/bin/python
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
