@@ -68,6 +68,9 @@ files:
 autogen:
   - default_port
 manage:
+  apikey:
+    file: /home/%i/.config/nzbhydra2/nzbhydra.yml
+    key: main.apiKey
   port: true
 security:
   network: true
