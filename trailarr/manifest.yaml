@@ -63,6 +63,17 @@ files:
 autogen:
   - apikey
   - default_port
+manage:
+  password:
+    file: /home/%i/.config/trailarr/.env
+    key: WEBUI_PASSWORD
+    hash: bcrypt
+  apikey:
+    file: /home/%i/.config/trailarr/.env
+    key: API_KEY
+  port:
+    file: /home/%i/.config/trailarr/.env
+    key: APP_PORT
 security:
   network: true
   filesystem:
