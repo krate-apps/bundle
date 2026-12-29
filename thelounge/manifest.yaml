@@ -66,6 +66,10 @@ files:
     - /opt/%i/thelounge/node_modules/thelounge/index.js
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/thelounge/config.js
+    key: port
 security:
   network: true
   filesystem:
