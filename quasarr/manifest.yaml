@@ -57,6 +57,8 @@ files:
     - /opt/%i/quasarr/.venv/bin/quasarr
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
