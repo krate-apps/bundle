@@ -39,6 +39,9 @@ systemd:
         NODE_ENV: production
         PNPM_HOME: /home/%i/.local/share/pnpm
         PATH: /home/%i/.local/share/pnpm/bin:/home/%i/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin
+        PORT: "{default_port}"
+        HOST: "127.0.0.1"
+        JWT_SECRET: "{apikey}"
   exec:
     # One YAML element = one systemd argv token (service::generate quotes spaced paths).
     pre:
@@ -68,6 +71,9 @@ manage:
   password:
     file: /home/%i/.krate/applications/reiverr.env
     key: ADMIN_PASSWORD
+  apikey:
+    file: /home/%i/.krate/applications/reiverr.env
+    key: JWT_SECRET
   port: true
 security:
   network: true
