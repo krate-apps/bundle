@@ -71,6 +71,12 @@ files:
 autogen:
   - default_port
 manage:
+  password:
+    file: /home/%i/.config/mylar3/config.ini
+    key: http_password
+  apikey:
+    file: /home/%i/.config/mylar3/config.ini
+    key: api_key
   port: true
 version:
   probes:
