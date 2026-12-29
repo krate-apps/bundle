@@ -34,6 +34,8 @@ systemd:
       variables:
         TMPDIR: /home/%i/.tmp/kapowarr
         PYTHONUNBUFFERED: "1"
+        PORT: "{default_port}"
+        URL_BASE: "{url_base}"
   exec:
     pre:
       - /bin/mkdir
@@ -69,6 +71,13 @@ files:
     - /opt/%i/kapowarr/.venv/bin/python
 autogen:
   - default_port
+manage:
+  apikey:
+    file: /home/%i/.config/kapowarr/db/Kapowarr.db
+    table: config
+    key: value
+    where: "key = 'api_key'"
+  port: true
 security:
   network: true
   filesystem:
