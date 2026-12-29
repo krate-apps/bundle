@@ -72,6 +72,8 @@ files:
     - /etc/caddy/softwares/%i.midarr.caddy
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
