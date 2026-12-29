@@ -77,6 +77,8 @@ files:
     - /opt/%i/unmanic/.venv/bin/unmanic
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
