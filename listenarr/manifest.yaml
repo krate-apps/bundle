@@ -55,6 +55,8 @@ files:
     - /opt/%i/listenarr/Listenarr.Api
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
