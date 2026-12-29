@@ -59,6 +59,13 @@ files:
     - /opt/%i/autopulse/autopulse
 autogen:
   - default_port
+manage:
+  password:
+    file: /home/%i/.config/autopulse/config.yaml
+    key: auth.password
+  port:
+    file: /home/%i/.config/autopulse/config.yaml
+    key: app.port
 security:
   network: true
   filesystem:
