@@ -60,6 +60,8 @@ files:
     - /opt/%i/novnc/novnc-run
 autogen:
   - default_port
+manage:
+  port: true
 version:
   probes:
     - type: file
