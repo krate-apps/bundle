@@ -73,6 +73,10 @@ files:
     - /opt/%i/fleet/fleet
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/fleet/config.yaml
+    key: listen.port
 security:
   network: true
   filesystem:
