@@ -54,6 +54,13 @@ files:
 autogen:
   - apikey
   - default_port
+manage:
+  apikey:
+    file: /home/%i/.config/jackett/ServerConfig.json
+    key: APIKey
+  port:
+    file: /home/%i/.config/jackett/ServerConfig.json
+    key: Port
 security:
   network: true
   filesystem:
