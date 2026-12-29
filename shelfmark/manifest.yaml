@@ -79,6 +79,8 @@ files:
     - /opt/%i/shelfmark/.venv/bin/gunicorn
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
