@@ -64,6 +64,8 @@ files:
     - /opt/%i/magazarr/.venv/bin/magazarr
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
