@@ -68,6 +68,8 @@ files:
     - /opt/%i/komga/komga.jar
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
