@@ -35,6 +35,8 @@ systemd:
         TMPDIR: /home/%i/.tmp/wizarr
         PYTHONUNBUFFERED: "1"
         FLASK_ENV: production
+        PORT: "{default_port}"
+        GUNICORN_CMD_ARGS: "--bind 127.0.0.1:{default_port}"
   exec:
     pre:
       - /bin/mkdir
@@ -66,6 +68,7 @@ manage:
     table: settings
     key: value
     where: "key = 'api_key'"
+  port: true
 security:
   network: true
   filesystem:
