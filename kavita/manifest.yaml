@@ -51,6 +51,10 @@ files:
     - /opt/%i/kavita/Kavita
 autogen:
   - default_port
+manage:
+  port:
+    file: /home/%i/.config/kavita/config/appsettings.json
+    key: Port
 security:
   network: true
   filesystem:
