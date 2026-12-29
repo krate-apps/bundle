@@ -70,6 +70,12 @@ files:
 autogen:
   - default_port
 manage:
+  password:
+    file: /home/%i/.config/medusa/config.ini
+    key: web_password
+  apikey:
+    file: /home/%i/.config/medusa/config.ini
+    key: api_key
   port: true
 version:
   probes:
