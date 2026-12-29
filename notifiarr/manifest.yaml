@@ -62,6 +62,19 @@ version:
   probes:
     - type: file
       path: "{data_dir}/VERSION"
+manage:
+  password:
+    file: /home/%i/.config/notifiarr/notifiarr.conf
+    key: ui_password
+    value: '"{username}:{password}"'
+  apikey:
+    file: /home/%i/.config/notifiarr/notifiarr.conf
+    key: api_key
+    value: '"{apikey}"'
+  port:
+    file: /home/%i/.config/notifiarr/notifiarr.conf
+    key: bind_addr
+    value: '"127.0.0.1:{port}"'
 security:
   network: true
   filesystem:
