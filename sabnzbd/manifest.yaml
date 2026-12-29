@@ -59,6 +59,14 @@ files:
 autogen:
   - default_port
   - ssl_port
+manage:
+  password:
+    file: /home/%i/.config/sabnzbd/sabnzbd.ini
+    key: password
+  port:
+    file: /home/%i/.config/sabnzbd/sabnzbd.ini
+    key: port
+    ssl_key: https_port
 security:
   network: true
   filesystem:
