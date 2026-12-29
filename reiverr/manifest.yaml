@@ -64,6 +64,11 @@ files:
 autogen:
   - default_port
   - apikey
+manage:
+  password:
+    file: /home/%i/.krate/applications/reiverr.env
+    key: ADMIN_PASSWORD
+  port: true
 security:
   network: true
   filesystem:
