@@ -32,6 +32,7 @@ systemd:
       variables:
         TMPDIR: /home/%i/.tmp/suggestarr
         PYTHONUNBUFFERED: "1"
+        SUGGESTARR_PORT: "{default_port}"
   exec:
     pre:
       - /bin/mkdir
@@ -56,6 +57,8 @@ files:
     - /opt/%i/suggestarr/.venv/bin/python
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
