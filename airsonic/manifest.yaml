@@ -66,6 +66,8 @@ files:
     - /opt/%i/airsonic/airsonic.war
 autogen:
   - default_port
+manage:
+  port: true
 version:
   probes:
     - type: executable
