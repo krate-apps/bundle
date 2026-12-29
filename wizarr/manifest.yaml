@@ -60,6 +60,12 @@ files:
     - /opt/%i/wizarr/.venv/bin/gunicorn
 autogen:
   - default_port
+manage:
+  apikey:
+    file: /home/%i/.config/wizarr/database/database.db
+    table: settings
+    key: value
+    where: "key = 'api_key'"
 security:
   network: true
   filesystem:
