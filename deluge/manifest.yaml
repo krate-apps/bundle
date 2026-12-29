@@ -71,6 +71,8 @@ files:
     - /home/%i/.krate/active/deluge/usr/bin/deluge-web
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
