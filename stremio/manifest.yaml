@@ -74,6 +74,8 @@ files:
     - /opt/%i/stremio/server.js
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
