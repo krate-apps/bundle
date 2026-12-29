@@ -72,6 +72,8 @@ files:
     - /opt/%i/subsonic/jre/bin/java
 autogen:
   - default_port
+manage:
+  port: true
 security:
   network: true
   filesystem:
